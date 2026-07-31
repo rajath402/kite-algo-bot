@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional
 
+from app.config import InstrumentMode
 from paper_trading.cost_model import CostModel
 
 
@@ -61,12 +62,18 @@ class PaperTradingSimulator:
             target=target,
         )
 
-    def close_position(self, position: PaperPosition, exit_price: float, exit_time: datetime) -> PaperPosition:
+    def close_position(
+        self,
+        position: PaperPosition,
+        exit_price: float,
+        exit_time: datetime,
+        instrument_mode: InstrumentMode = InstrumentMode.EQUITY_INTRADAY,
+    ) -> PaperPosition:
         if position.status == "CLOSED":
             raise ValueError("position is already closed")
 
         buy_value, sell_value = self._leg_values(position, exit_price)
-        charges = self.cost_model.compute(buy_value, sell_value)
+        charges = self.cost_model.compute(buy_value, sell_value, instrument_mode=instrument_mode)
 
         if position.direction == "LONG":
             gross_pnl = (exit_price - position.entry_price) * position.quantity

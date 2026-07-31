@@ -99,10 +99,24 @@
           {% endfor %}
         </select>
       </div>
+      <div class="field">
+        <label for="tradingsymbol">Tradingsymbol</label>
+        <input id="tradingsymbol" type="text" value="{{ config.tradingsymbol }}"
+               placeholder="e.g. RELIANCE, or NIFTY25JUL24800CE for options">
+      </div>
+      <div class="field">
+        <label for="exchange">Exchange</label>
+        <input id="exchange" type="text" value="{{ config.exchange }}" placeholder="NSE, or NFO for F&amp;O">
+      </div>
+      <div class="field">
+        <label for="lot-size">Lot size</label>
+        <input id="lot-size" type="number" min="1" value="{{ config.lot_size }}">
+      </div>
     </div>
     <button class="primary" onclick="applyConfig()">Apply</button>
     <button class="danger" id="reset-breaker-btn" style="display:none" onclick="resetBreaker()">Reset circuit breaker</button>
     <div class="note">Switching strategy only changes who gets consulted for new entries — any already-open position keeps being managed by whichever strategy opened it. Switching to "live" places real orders; you'll be asked to confirm.</div>
+    <div class="note">For index options/futures, the bot does NOT auto-select a strike or expiry — type the exact tradingsymbol yourself (e.g. <code>NIFTY25JUL24800CE</code>) and set lot size to the contract's published lot size (e.g. NIFTY's), not 1. Tradingsymbol/exchange/lot-size changes take effect the next time the engine (re)starts — the live market-data subscription isn't swapped on the fly.</div>
   </div>
 
   <div class="card">
@@ -211,6 +225,9 @@ async function applyConfig() {
       instrument_mode: document.getElementById('instrument-mode').value,
       active_strategy: document.getElementById('active-strategy').value,
       trading_mode: tradingMode,
+      tradingsymbol: document.getElementById('tradingsymbol').value,
+      exchange: document.getElementById('exchange').value,
+      lot_size: parseInt(document.getElementById('lot-size').value, 10),
     }),
   });
 }

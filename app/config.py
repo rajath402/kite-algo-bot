@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     # Seed values for RuntimeConfig on first boot only — after that, the DB wins
     trading_mode: TradingMode = TradingMode.PAPER
     instrument_mode: InstrumentMode = InstrumentMode.EQUITY_INTRADAY
+    tradingsymbol: str = "RELIANCE"
+    exchange: str = "NSE"
+    lot_size: int = 1
     max_capital_allocated: float = 50_000
     max_capital_per_trade: float = 10_000
     max_concurrent_positions: int = 2

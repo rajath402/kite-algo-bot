@@ -27,6 +27,7 @@ from typing import Optional
 
 from sqlmodel import select
 
+from app.alerts.telegram import alert_circuit_breaker_triggered, alert_trade_entry, alert_trade_exit
 from app.execution.order_executor import OrderExecutor, OrderRequest
 from app.execution.risk_manager import OpenPositionInfo, RiskGate, RiskLimits
 from app.ingestion.candles import CandleStore, Tick
@@ -66,6 +67,7 @@ class TradingEngine:
         exchange: str,
         timeframe: timedelta,
         strategies: dict[str, Strategy],
+        lot_size: int = 1,
         risk_gate: Optional[RiskGate] = None,
         order_executor: Optional[OrderExecutor] = None,
     ):
@@ -74,6 +76,7 @@ class TradingEngine:
         self.exchange = exchange
         self.timeframe = timeframe
         self.strategies = strategies
+        self.lot_size = lot_size
         self.candle_store = CandleStore()
         self.indicator_engine = IndicatorEngine()
         self.risk_gate = risk_gate or RiskGate()
@@ -119,7 +122,9 @@ class TradingEngine:
         global_open_positions = self._all_open_positions(session)
 
         if signal.action in (SignalAction.BUY, SignalAction.SELL) and position_row is None:
-            decision = self.risk_gate.evaluate(signal, price, _to_risk_limits(config), global_open_positions)
+            decision = self.risk_gate.evaluate(
+                signal, price, _to_risk_limits(config), global_open_positions, lot_size=self.lot_size
+            )
             if not decision.approved:
                 logger.info("Signal rejected for %s: %s", strategy_name, decision.reason)
                 return
@@ -133,7 +138,7 @@ class TradingEngine:
                 quantity=decision.quantity,
                 product="MIS",
             )
-            self.order_executor.open_position(
+            opened = self.order_executor.open_position(
                 session,
                 request,
                 mode=config.trading_mode,
@@ -142,9 +147,13 @@ class TradingEngine:
                 stop_loss=signal.stop_loss,
                 target=signal.target,
             )
+            if opened is not None:
+                alert_trade_entry(strategy_name, self.tradingsymbol, signal.action.value, decision.quantity, price)
 
         elif signal.action == SignalAction.EXIT and position_row is not None:
-            decision = self.risk_gate.evaluate(signal, price, _to_risk_limits(config), global_open_positions)
+            decision = self.risk_gate.evaluate(
+                signal, price, _to_risk_limits(config), global_open_positions, lot_size=self.lot_size
+            )
             if not decision.approved:
                 logger.info("Exit rejected for %s: %s", strategy_name, decision.reason)
                 return
@@ -159,9 +168,11 @@ class TradingEngine:
                 quantity=position_row.quantity,
                 product="MIS",
             )
-            self.order_executor.close_position(
+            closed = self.order_executor.close_position(
                 session, position_row, request, mode=config.trading_mode, exit_price=price, exit_time=timestamp
             )
+            if closed is not None:
+                alert_trade_exit(strategy_name, self.tradingsymbol, closed.net_pnl or 0.0)
 
     def _check_circuit_breaker(self, session, config: RuntimeConfig, current_price: float, as_of: datetime) -> None:
         today = as_of.date().isoformat()
@@ -193,6 +204,7 @@ class TradingEngine:
         )
         session.commit()
         logger.warning("CIRCUIT BREAKER TRIPPED — squaring off %d open position(s)", len(open_positions))
+        alert_circuit_breaker_triggered(total_pnl_today, len(open_positions))
 
         for position_row in open_positions:
             exit_transaction_type = "SELL" if position_row.direction == "LONG" else "BUY"
@@ -205,9 +217,11 @@ class TradingEngine:
                 quantity=position_row.quantity,
                 product="MIS",
             )
-            self.order_executor.close_position(
+            closed = self.order_executor.close_position(
                 session, position_row, request, mode=config.trading_mode, exit_price=current_price, exit_time=as_of
             )
+            if closed is not None:
+                alert_trade_exit(position_row.strategy_name, position_row.tradingsymbol, closed.net_pnl or 0.0)
 
     def _reset_circuit_breaker(self, session, config: RuntimeConfig) -> None:
         config.circuit_breaker_tripped = False
