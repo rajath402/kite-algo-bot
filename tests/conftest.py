@@ -34,4 +34,10 @@ def _isolated_env(tmp_path, monkeypatch):
 
     importlib.reload(kite_client_module)
 
+    # order_executor binds get_kite at import time, so it must be reloaded
+    # after kite_client_module above to pick up the fresh reference.
+    import app.execution.order_executor as order_executor_module
+
+    importlib.reload(order_executor_module)
+
     yield
