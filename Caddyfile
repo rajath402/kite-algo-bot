@@ -1,0 +1,6 @@
+{$DASHBOARD_DOMAIN:localhost} {
+	basic_auth /* {
+		{$DASHBOARD_USERNAME} {$DASHBOARD_PASSWORD_HASH}
+	}
+	reverse_proxy bot:8000
+}

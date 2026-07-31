@@ -1,0 +1,122 @@
+"""Durable state. Every order/position/config change is written here as it
+happens, so the DB doubles as an audit trail — but per the plan, the broker
+(kite.positions()/kite.orders()) is always treated as ground truth on
+restart, never this DB blindly.
+"""
+
+from datetime import datetime
+from typing import Optional
+
+from sqlmodel import Field, SQLModel
+
+from app.config import InstrumentMode, TradingMode
+
+
+class RuntimeConfig(SQLModel, table=True):
+    """Singleton row (id=1) holding everything the dashboard can change live."""
+
+    id: int = Field(default=1, primary_key=True)
+
+    trading_mode: TradingMode = Field(default=TradingMode.PAPER)
+    instrument_mode: InstrumentMode = Field(default=InstrumentMode.EQUITY_INTRADAY)
+    active_strategy: str = Field(default="ema_crossover")
+    adaptive_mode: bool = Field(default=False)
+
+    max_capital_allocated: float = Field(default=50_000)
+    max_capital_per_trade: float = Field(default=10_000)
+    max_concurrent_positions: int = Field(default=2)
+    daily_loss_limit: float = Field(default=1_000)
+
+    circuit_breaker_tripped: bool = Field(default=False)
+    circuit_breaker_tripped_on: Optional[str] = Field(default=None)  # date str, reset daily
+
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class OrderIntent(SQLModel, table=True):
+    """Written BEFORE any call to Kite's place_order — the idempotency anchor.
+
+    The id doubles as Kite's order `tag`, so an ambiguous failure can always be
+    resolved by querying kite.orders() for this tag before ever retrying.
+    """
+
+    id: str = Field(primary_key=True)  # uuid4 hex, also sent as Kite order tag
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+    strategy_name: str
+    instrument_mode: InstrumentMode
+    tradingsymbol: str
+    exchange: str
+    transaction_type: str  # BUY | SELL
+    quantity: int
+    order_type: str  # MARKET | LIMIT | SL | SL-M
+    product: str  # MIS | NRML | CNC
+    price: Optional[float] = Field(default=None)
+    trigger_price: Optional[float] = Field(default=None)
+
+    mode: TradingMode
+    status: str = Field(default="PENDING")  # PENDING | CONFIRMED | FAILED | UNKNOWN
+    kite_order_id: Optional[str] = Field(default=None)
+    last_checked_at: Optional[datetime] = Field(default=None)
+    raw_request: Optional[str] = Field(default=None)  # JSON text
+    raw_response: Optional[str] = Field(default=None)  # JSON text
+
+
+class Order(SQLModel, table=True):
+    """Local mirror of a confirmed broker order, for audit/reporting."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    intent_id: str = Field(foreign_key="orderintent.id")
+    kite_order_id: Optional[str] = Field(default=None, index=True)
+
+    tradingsymbol: str
+    exchange: str
+    transaction_type: str
+    quantity: int
+    price: Optional[float] = Field(default=None)
+    status: str
+    mode: TradingMode
+
+    order_timestamp: datetime = Field(default_factory=datetime.utcnow)
+    raw_payload: Optional[str] = Field(default=None)  # JSON text
+
+
+class Position(SQLModel, table=True):
+    """A position's entire life is owned by whichever strategy opened it."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    opening_intent_id: str = Field(foreign_key="orderintent.id")
+
+    strategy_name: str
+    instrument_mode: InstrumentMode
+    tradingsymbol: str
+    exchange: str
+    direction: str  # LONG | SHORT
+    quantity: int
+    mode: TradingMode
+
+    entry_price: float
+    entry_time: datetime = Field(default_factory=datetime.utcnow)
+    stop_loss: Optional[float] = Field(default=None)
+    target: Optional[float] = Field(default=None)
+
+    exit_price: Optional[float] = Field(default=None)
+    exit_time: Optional[datetime] = Field(default=None)
+    status: str = Field(default="OPEN")  # OPEN | CLOSED
+
+    gross_pnl: Optional[float] = Field(default=None)
+    costs: Optional[float] = Field(default=None)  # brokerage + STT + exchange/GST/SEBI + slippage
+    net_pnl: Optional[float] = Field(default=None)
+
+
+class EventLog(SQLModel, table=True):
+    """Generic append-only audit stream: circuit-breaker trips, strategy
+    switches, daily-auth failures, reconciliation halts, etc. Kept separate
+    from trade logs (Order/Position) per the plan's audit-log requirements.
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    event_type: str = Field(index=True)  # e.g. CIRCUIT_BREAKER_TRIGGERED, STRATEGY_SWITCH, AUTH_FAILURE
+    message: str
+    payload: Optional[str] = Field(default=None)  # JSON text

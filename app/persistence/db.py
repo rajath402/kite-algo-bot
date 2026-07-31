@@ -1,0 +1,56 @@
+"""SQLite (WAL mode) engine/session setup, plus first-boot seeding of the
+singleton RuntimeConfig row from app.config.settings.
+"""
+
+from pathlib import Path
+from contextlib import contextmanager
+
+from sqlalchemy import event
+from sqlmodel import Session, SQLModel, create_engine, select
+
+from app.config import settings
+from app.persistence.models import RuntimeConfig
+
+_db_path = Path(settings.database_path)
+_db_path.parent.mkdir(parents=True, exist_ok=True)
+
+engine = create_engine(f"sqlite:///{_db_path}", echo=False)
+
+
+@event.listens_for(engine, "connect")
+def _set_sqlite_pragma(dbapi_connection, _connection_record):
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
+
+def init_db() -> None:
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        if session.get(RuntimeConfig, 1) is None:
+            session.add(
+                RuntimeConfig(
+                    id=1,
+                    trading_mode=settings.trading_mode,
+                    instrument_mode=settings.instrument_mode,
+                    max_capital_allocated=settings.max_capital_allocated,
+                    max_capital_per_trade=settings.max_capital_per_trade,
+                    max_concurrent_positions=settings.max_concurrent_positions,
+                    daily_loss_limit=settings.daily_loss_limit,
+                )
+            )
+            session.commit()
+
+
+@contextmanager
+def get_session():
+    with Session(engine) as session:
+        yield session
+
+
+def get_runtime_config(session: Session) -> RuntimeConfig:
+    config = session.exec(select(RuntimeConfig).where(RuntimeConfig.id == 1)).first()
+    if config is None:
+        raise RuntimeError("RuntimeConfig row missing — call init_db() before using the DB")
+    return config
