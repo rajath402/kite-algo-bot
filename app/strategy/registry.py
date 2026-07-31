@@ -5,12 +5,18 @@ strategy set.
 """
 
 from app.strategy.base import Strategy
+from app.strategy.bollinger import BollingerBreakoutStrategy
 from app.strategy.ema_crossover import EMACrossoverStrategy
 from app.strategy.orb import OpeningRangeBreakoutStrategy
+from app.strategy.rsi_vwap import RSIVWAPStrategy
+from app.strategy.supertrend import SupertrendStrategy
 
 AVAILABLE_STRATEGIES: dict[str, type[Strategy]] = {
     EMACrossoverStrategy.name: EMACrossoverStrategy,
     OpeningRangeBreakoutStrategy.name: OpeningRangeBreakoutStrategy,
+    RSIVWAPStrategy.name: RSIVWAPStrategy,
+    SupertrendStrategy.name: SupertrendStrategy,
+    BollingerBreakoutStrategy.name: BollingerBreakoutStrategy,
 }
 
 
