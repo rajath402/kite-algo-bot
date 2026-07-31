@@ -22,6 +22,16 @@ class RuntimeConfig(SQLModel, table=True):
     active_strategy: str = Field(default="ema_crossover")
     adaptive_mode: bool = Field(default=False)
 
+    # What to trade for the current instrument_mode. For equity this is a
+    # plain stock symbol; for index_options/futures this is the exact Kite
+    # tradingsymbol (e.g. "NIFTY25JUL24800CE") — the bot does not auto-select
+    # a strike/expiry, you specify the exact contract. Changing these takes
+    # effect the next time the engine (re)starts, since the running
+    # KiteTicker subscription is fixed at startup, not re-read live.
+    tradingsymbol: str = Field(default="RELIANCE")
+    exchange: str = Field(default="NSE")
+    lot_size: int = Field(default=1)  # >1 for futures/options — see NSE's published lot sizes
+
     max_capital_allocated: float = Field(default=50_000)
     max_capital_per_trade: float = Field(default=10_000)
     max_concurrent_positions: int = Field(default=2)

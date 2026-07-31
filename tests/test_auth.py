@@ -75,3 +75,32 @@ def test_kite_client_not_authenticated_when_no_token():
 
     kite_client.reset_client()
     assert kite_client.is_authenticated() is False
+
+
+def test_exchange_request_token_alerts_on_kite_error():
+    from app.broker import auth as auth_module
+
+    with patch("app.broker.auth.KiteConnect") as mock_kite_cls, patch(
+        "app.broker.auth.alert_auth_failure"
+    ) as mock_alert:
+        mock_kite = MagicMock()
+        mock_kite.generate_session.side_effect = Exception("bad token")
+        mock_kite_cls.return_value = mock_kite
+
+        with pytest.raises(auth_module.AuthError):
+            auth_module.exchange_request_token("bad-token")
+
+    mock_alert.assert_called_once()
+    assert "bad token" in mock_alert.call_args[0][0]
+
+
+def test_exchange_request_token_alerts_when_credentials_missing(monkeypatch):
+    from app.broker import auth as auth_module
+
+    monkeypatch.setattr(auth_module.settings, "kite_api_key", "")
+
+    with patch("app.broker.auth.alert_auth_failure") as mock_alert:
+        with pytest.raises(auth_module.AuthError):
+            auth_module.exchange_request_token("irrelevant-token")
+
+    mock_alert.assert_called_once()

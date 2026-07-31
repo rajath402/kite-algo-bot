@@ -65,6 +65,9 @@ class ConfigUpdate(BaseModel):
     max_capital_per_trade: Optional[float] = None
     max_concurrent_positions: Optional[int] = None
     daily_loss_limit: Optional[float] = None
+    tradingsymbol: Optional[str] = None
+    exchange: Optional[str] = None
+    lot_size: Optional[int] = None
 
 
 @router.post("/api/config")
@@ -77,6 +80,12 @@ def update_config(body: ConfigUpdate) -> RuntimeConfig:
             raise HTTPException(status_code=400, detail=f"{field_name} must be positive")
     if body.max_concurrent_positions is not None and body.max_concurrent_positions <= 0:
         raise HTTPException(status_code=400, detail="max_concurrent_positions must be positive")
+    if body.lot_size is not None and body.lot_size <= 0:
+        raise HTTPException(status_code=400, detail="lot_size must be positive")
+    if body.tradingsymbol is not None and not body.tradingsymbol.strip():
+        raise HTTPException(status_code=400, detail="tradingsymbol cannot be blank")
+    if body.exchange is not None and not body.exchange.strip():
+        raise HTTPException(status_code=400, detail="exchange cannot be blank")
 
     with get_session() as session:
         config = get_runtime_config(session)

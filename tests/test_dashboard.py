@@ -22,6 +22,34 @@ def test_get_status_returns_defaults():
         assert body["trading_mode"] == "paper"
         assert body["instrument_mode"] == "equity_intraday"
         assert body["circuit_breaker_tripped"] is False
+        assert body["tradingsymbol"] == "RELIANCE"
+        assert body["exchange"] == "NSE"
+        assert body["lot_size"] == 1
+
+
+def test_update_config_changes_tradingsymbol_exchange_and_lot_size():
+    with _client() as client:
+        response = client.post(
+            "/api/config",
+            json={"tradingsymbol": "NIFTY25JUL24800CE", "exchange": "NFO", "lot_size": 75},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["tradingsymbol"] == "NIFTY25JUL24800CE"
+        assert body["exchange"] == "NFO"
+        assert body["lot_size"] == 75
+
+
+def test_update_config_rejects_blank_tradingsymbol():
+    with _client() as client:
+        response = client.post("/api/config", json={"tradingsymbol": "   "})
+        assert response.status_code == 400
+
+
+def test_update_config_rejects_non_positive_lot_size():
+    with _client() as client:
+        response = client.post("/api/config", json={"lot_size": 0})
+        assert response.status_code == 400
 
 
 def test_update_config_changes_active_strategy():

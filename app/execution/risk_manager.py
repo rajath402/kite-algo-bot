@@ -70,6 +70,7 @@ class RiskGate:
         price: float,
         limits: RiskLimits,
         open_positions: list[OpenPositionInfo],
+        lot_size: int = 1,
     ) -> RiskDecision:
         if signal.action == SignalAction.HOLD:
             return RiskDecision(approved=False, reason="HOLD signal — nothing to do")
@@ -103,6 +104,10 @@ class RiskGate:
         quantity = min(quantity, int(headroom // price))
         if quantity <= 0:
             return RiskDecision(approved=False, reason="remaining capital headroom allows zero quantity at this price")
+
+        quantity = (quantity // lot_size) * lot_size
+        if quantity <= 0:
+            return RiskDecision(approved=False, reason="quantity rounds to zero lots at this lot size")
 
         if not self.rate_limiter.allow():
             return RiskDecision(approved=False, reason="rate limit exceeded")

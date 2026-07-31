@@ -108,7 +108,9 @@ class OrderExecutor:
             stop_loss=position.stop_loss,
             target=position.target,
         )
-        closed = self.simulator.close_position(paper_position, exit_price, exit_time)
+        closed = self.simulator.close_position(
+            paper_position, exit_price, exit_time, instrument_mode=position.instrument_mode
+        )
 
         position.exit_price = closed.exit_price
         position.exit_time = closed.exit_time

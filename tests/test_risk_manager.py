@@ -117,3 +117,57 @@ def test_token_bucket_refills_over_time():
 
     time.sleep(0.01)  # 1000/sec refill -> ~10 tokens back after 10ms
     assert bucket.allow() is True
+
+
+# --- F&O lot-size rounding -------------------------------------------------
+
+
+def test_lot_size_evenly_dividing_quantity_is_unchanged():
+    gate = _unlimited_gate()
+    signal = Signal(SignalAction.BUY, quantity=1000)  # capped to 100 by per-trade capital
+
+    decision = gate.evaluate(signal, price=100, limits=DEFAULT_LIMITS, open_positions=[], lot_size=25)
+    assert decision.approved is True
+    assert decision.quantity == 100  # 10_000 // 100, already a multiple of 25
+
+
+def test_lot_size_rounds_capped_quantity_down():
+    gate = _unlimited_gate()
+    signal = Signal(SignalAction.BUY, quantity=130)
+    limits = RiskLimits(**{**DEFAULT_LIMITS.__dict__, "max_capital_per_trade": 13_000})
+
+    decision = gate.evaluate(signal, price=100, limits=limits, open_positions=[], lot_size=75)
+    assert decision.approved is True
+    assert decision.quantity == 75  # 130 rounds down to nearest multiple of 75
+
+
+def test_lot_size_larger_than_capped_quantity_is_rejected():
+    gate = _unlimited_gate()
+    signal = Signal(SignalAction.BUY, quantity=50)  # capped quantity stays 50 (well under per-trade cap)
+
+    decision = gate.evaluate(signal, price=100, limits=DEFAULT_LIMITS, open_positions=[], lot_size=75)
+    assert decision.approved is False
+    assert "lot" in decision.reason
+
+
+def test_default_lot_size_matches_existing_behavior_explicitly():
+    # Regression guard: passing lot_size=1 explicitly reproduces the exact
+    # results of the pre-existing (lot-size-agnostic) equity test cases.
+    gate = _unlimited_gate()
+
+    signal = Signal(SignalAction.BUY, quantity=1000)
+    decision = gate.evaluate(signal, price=100, limits=DEFAULT_LIMITS, open_positions=[], lot_size=1)
+    assert decision.approved is True
+    assert decision.quantity == 100
+
+    signal = Signal(SignalAction.BUY, quantity=100)
+    open_positions = [OpenPositionInfo(capital_deployed=95_000)]
+    decision = gate.evaluate(signal, price=100, limits=DEFAULT_LIMITS, open_positions=open_positions, lot_size=1)
+    assert decision.approved is True
+    assert decision.quantity == 50
+
+    signal = Signal(SignalAction.BUY, quantity=10)
+    open_positions = [OpenPositionInfo(capital_deployed=100_000)]
+    decision = gate.evaluate(signal, price=100, limits=DEFAULT_LIMITS, open_positions=open_positions, lot_size=1)
+    assert decision.approved is False
+    assert "exhausted" in decision.reason
