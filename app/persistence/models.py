@@ -99,6 +99,7 @@ class Position(SQLModel, table=True):
     entry_time: datetime = Field(default_factory=datetime.utcnow)
     stop_loss: Optional[float] = Field(default=None)
     target: Optional[float] = Field(default=None)
+    last_price: Optional[float] = Field(default=None)  # updated by the engine each bar close, for mark-to-market
 
     exit_price: Optional[float] = Field(default=None)
     exit_time: Optional[datetime] = Field(default=None)

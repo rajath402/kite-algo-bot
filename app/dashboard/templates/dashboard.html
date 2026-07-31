@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kite-algo-bot</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8; --fg: #1a1d23; --card: #ffffff; --border: #dfe3e8;
+    --green: #0a7d32; --red: #b3261e; --muted: #6b7280; --accent: #2f5fd0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14161a; --fg: #e7e9ec; --card: #1e2126; --border: #33383f; --muted: #9aa1ab; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: -apple-system, Segoe UI, Roboto, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.25rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 0.85rem; margin-bottom: 20px; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; margin-left: 6px; }
+  .badge.paper { background: #dde7ff; color: #1a3ea8; }
+  .badge.live { background: #ffe1de; color: #9c2a20; }
+  .badge.tripped { background: #ffe1de; color: #9c2a20; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  .pnl-row { display: flex; gap: 24px; flex-wrap: wrap; align-items: baseline; }
+  .pnl-total { font-size: 2.2rem; font-weight: 700; }
+  .pnl-sub { color: var(--muted); font-size: 0.85rem; }
+  .pos { color: var(--green); } .neg { color: var(--red); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+  select, button { font-size: 0.9rem; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: white; border-color: var(--accent); }
+  button.danger { background: var(--red); color: white; border-color: var(--red); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+  .empty { color: var(--muted); font-style: italic; padding: 10px 0; }
+  .field { margin-bottom: 12px; }
+  .note { color: var(--muted); font-size: 0.75rem; margin-top: 6px; }
+  .overflow { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>kite-algo-bot
+    <span id="mode-badge" class="badge {{ config.trading_mode.value }}">{{ config.trading_mode.value }}</span>
+    <span id="breaker-badge" class="badge tripped" style="display:none">CIRCUIT BREAKER TRIPPED</span>
+  </h1>
+  <div class="sub">Paper-trading numbers include a modeled cost sheet (brokerage/STT/exchange/SEBI/stamp-duty/GST + slippage) — not just a raw price delta.</div>
+
+  <div class="card">
+    <div class="pnl-row">
+      <div>
+        <div class="pnl-sub">Today's P&amp;L</div>
+        <div class="pnl-total" id="pnl-total">—</div>
+      </div>
+      <div>
+        <div class="pnl-sub">Realized</div>
+        <div id="pnl-realized">—</div>
+      </div>
+      <div>
+        <div class="pnl-sub">Unrealized</div>
+        <div id="pnl-unrealized">—</div>
+      </div>
+      <div>
+        <div class="pnl-sub">Open positions</div>
+        <div id="pnl-open-count">—</div>
+      </div>
+    </div>
+    <div class="note" id="stale-note" style="display:none"></div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Controls</h3>
+    <div class="grid">
+      <div class="field">
+        <label for="instrument-mode">Instrument mode</label>
+        <select id="instrument-mode">
+          {% for m in instrument_modes %}
+          <option value="{{ m }}" {% if m == config.instrument_mode.value %}selected{% endif %}>{{ m }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="active-strategy">Active strategy (for NEW entries only)</label>
+        <select id="active-strategy">
+          {% for s in available_strategies %}
+          <option value="{{ s }}" {% if s == config.active_strategy %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="trading-mode">Trading mode</label>
+        <select id="trading-mode">
+          {% for m in trading_modes %}
+          <option value="{{ m }}" {% if m == config.trading_mode.value %}selected{% endif %}>{{ m }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <button class="primary" onclick="applyConfig()">Apply</button>
+    <button class="danger" id="reset-breaker-btn" style="display:none" onclick="resetBreaker()">Reset circuit breaker</button>
+    <div class="note">Switching strategy only changes who gets consulted for new entries — any already-open position keeps being managed by whichever strategy opened it. Switching to "live" places real orders; you'll be asked to confirm.</div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Risk limits</h3>
+    <div class="grid">
+      <div class="field"><label for="max-capital-allocated">Max capital allocated (₹)</label>
+        <input id="max-capital-allocated" type="number" value="{{ config.max_capital_allocated }}"></div>
+      <div class="field"><label for="max-capital-per-trade">Max capital per trade (₹)</label>
+        <input id="max-capital-per-trade" type="number" value="{{ config.max_capital_per_trade }}"></div>
+      <div class="field"><label for="max-concurrent-positions">Max concurrent positions</label>
+        <input id="max-concurrent-positions" type="number" value="{{ config.max_concurrent_positions }}"></div>
+      <div class="field"><label for="daily-loss-limit">Daily loss circuit breaker (₹)</label>
+        <input id="daily-loss-limit" type="number" value="{{ config.daily_loss_limit }}"></div>
+    </div>
+    <button class="primary" onclick="applyRiskLimits()">Save limits</button>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Open positions</h3>
+    <div class="overflow"><table id="open-positions-table">
+      <thead><tr><th>Strategy</th><th>Symbol</th><th>Dir</th><th>Qty</th><th>Entry</th><th>Last</th><th>SL</th><th>Target</th><th>Unrealized</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="empty" id="open-empty">No open positions.</div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Recent closed positions</h3>
+    <div class="overflow"><table id="closed-positions-table">
+      <thead><tr><th>Strategy</th><th>Symbol</th><th>Dir</th><th>Qty</th><th>Entry</th><th>Exit</th><th>Costs</th><th>Net P&amp;L</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="empty" id="closed-empty">No closed positions yet.</div>
+  </div>
+</div>
+
+<script>
+function fmt(n) { return (n === null || n === undefined) ? '—' : Number(n).toFixed(2); }
+function pnlClass(n) { return n > 0 ? 'pos' : (n < 0 ? 'neg' : ''); }
+
+function render(snapshot) {
+  const status = snapshot.status, pnl = snapshot.pnl, positions = snapshot.positions;
+
+  const modeBadge = document.getElementById('mode-badge');
+  modeBadge.textContent = status.trading_mode;
+  modeBadge.className = 'badge ' + status.trading_mode;
+
+  const breakerBadge = document.getElementById('breaker-badge');
+  const resetBtn = document.getElementById('reset-breaker-btn');
+  const tripped = status.circuit_breaker_tripped;
+  breakerBadge.style.display = tripped ? 'inline-block' : 'none';
+  resetBtn.style.display = tripped ? 'inline-block' : 'none';
+
+  document.getElementById('pnl-total').textContent = '₹' + fmt(pnl.total_today);
+  document.getElementById('pnl-total').className = 'pnl-total ' + pnlClass(pnl.total_today);
+  document.getElementById('pnl-realized').textContent = '₹' + fmt(pnl.realized_today);
+  document.getElementById('pnl-unrealized').textContent = '₹' + fmt(pnl.unrealized);
+  document.getElementById('pnl-open-count').textContent = pnl.open_position_count;
+
+  const staleNote = document.getElementById('stale-note');
+  if (pnl.stale_unrealized_count > 0) {
+    staleNote.style.display = 'block';
+    staleNote.textContent = pnl.stale_unrealized_count + ' open position(s) have no live price yet (engine not feeding ticks) — their unrealized P&L is excluded from the total above.';
+  } else {
+    staleNote.style.display = 'none';
+  }
+
+  const openBody = document.querySelector('#open-positions-table tbody');
+  openBody.innerHTML = '';
+  document.getElementById('open-empty').style.display = positions.open.length ? 'none' : 'block';
+  for (const p of positions.open) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${p.strategy_name}</td><td>${p.tradingsymbol}</td><td>${p.direction}</td><td>${p.quantity}</td>
+      <td>${fmt(p.entry_price)}</td><td>${fmt(p.last_price)}</td><td>${fmt(p.stop_loss)}</td><td>${fmt(p.target)}</td>
+      <td class="${pnlClass(p.unrealized_pnl || 0)}">${p.unrealized_pnl === null ? '—' : fmt(p.unrealized_pnl)}</td>`;
+    openBody.appendChild(tr);
+  }
+
+  const closedBody = document.querySelector('#closed-positions-table tbody');
+  closedBody.innerHTML = '';
+  document.getElementById('closed-empty').style.display = positions.closed.length ? 'none' : 'block';
+  for (const p of positions.closed) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${p.strategy_name}</td><td>${p.tradingsymbol}</td><td>${p.direction}</td><td>${p.quantity}</td>
+      <td>${fmt(p.entry_price)}</td><td>${fmt(p.exit_price)}</td><td>${fmt(p.costs)}</td>
+      <td class="${pnlClass(p.net_pnl || 0)}">${fmt(p.net_pnl)}</td>`;
+    closedBody.appendChild(tr);
+  }
+}
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(proto + '//' + location.host + '/ws');
+  ws.onmessage = (event) => render(JSON.parse(event.data));
+  ws.onclose = () => setTimeout(connect, 2000);
+}
+connect();
+
+async function applyConfig() {
+  const tradingMode = document.getElementById('trading-mode').value;
+  if (tradingMode === 'live' && !confirm('Switch to LIVE trading? Real orders will be placed.')) return;
+  await fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      instrument_mode: document.getElementById('instrument-mode').value,
+      active_strategy: document.getElementById('active-strategy').value,
+      trading_mode: tradingMode,
+    }),
+  });
+}
+
+async function applyRiskLimits() {
+  await fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      max_capital_allocated: parseFloat(document.getElementById('max-capital-allocated').value),
+      max_capital_per_trade: parseFloat(document.getElementById('max-capital-per-trade').value),
+      max_concurrent_positions: parseInt(document.getElementById('max-concurrent-positions').value, 10),
+      daily_loss_limit: parseFloat(document.getElementById('daily-loss-limit').value),
+    }),
+  });
+}
+
+async function resetBreaker() {
+  if (!confirm('Reset the circuit breaker and allow new entries again?')) return;
+  await fetch('/api/circuit-breaker/reset', {method: 'POST'});
+}
+</script>
+</body>
+</html>

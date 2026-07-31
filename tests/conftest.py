@@ -40,4 +40,18 @@ def _isolated_env(tmp_path, monkeypatch):
 
     importlib.reload(order_executor_module)
 
+    # engine and the dashboard API/app both bind get_session/get_runtime_config
+    # at import time too — same staleness risk, same fix, in dependency order.
+    import app.engine as engine_module
+
+    importlib.reload(engine_module)
+
+    import app.dashboard.api as dashboard_api_module
+
+    importlib.reload(dashboard_api_module)
+
+    import app.main as main_module
+
+    importlib.reload(main_module)
+
     yield
