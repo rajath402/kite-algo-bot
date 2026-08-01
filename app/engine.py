@@ -27,6 +27,7 @@ from typing import Optional
 
 from sqlmodel import select
 
+from app.adaptive.shadow import ShadowTracker
 from app.alerts.telegram import alert_circuit_breaker_triggered, alert_trade_entry, alert_trade_exit
 from app.execution.order_executor import OrderExecutor, OrderRequest
 from app.execution.risk_manager import OpenPositionInfo, RiskGate, RiskLimits
@@ -70,6 +71,7 @@ class TradingEngine:
         lot_size: int = 1,
         risk_gate: Optional[RiskGate] = None,
         order_executor: Optional[OrderExecutor] = None,
+        shadow_tracker: Optional[ShadowTracker] = None,
     ):
         self.instrument_token = instrument_token
         self.tradingsymbol = tradingsymbol
@@ -81,6 +83,7 @@ class TradingEngine:
         self.indicator_engine = IndicatorEngine()
         self.risk_gate = risk_gate or RiskGate()
         self.order_executor = order_executor or OrderExecutor()
+        self.shadow_tracker = shadow_tracker or ShadowTracker()
         self.simulator = PaperTradingSimulator()
 
     def on_tick(self, tick: Tick) -> None:
@@ -101,9 +104,24 @@ class TradingEngine:
             self._check_circuit_breaker(session, config, current_price, latest.start_time)
             self._update_last_price(session, current_price)
 
+            if config.adaptive_mode:
+                self.shadow_tracker.reconcile_active_strategy(
+                    session, self.tradingsymbol, config.active_strategy, config.instrument_mode, current_price, latest.end_time
+                )
+
             for name, strategy in self.strategies.items():
                 position_row = self._open_position_for(session, name)
                 if position_row is None and name != config.active_strategy:
+                    if config.adaptive_mode:
+                        indicators = self.indicator_engine.compute(
+                            self.instrument_token, self.timeframe, candles, strategy.required_indicators
+                        )
+                        snapshot = MarketSnapshot(
+                            self.instrument_token, self.tradingsymbol, self.timeframe, candles, indicators
+                        )
+                        self.shadow_tracker.run_bar(
+                            session, name, strategy, snapshot, config, self.exchange, self.lot_size, current_price, latest.end_time
+                        )
                     continue  # only the active strategy considers new entries
 
                 open_position = _to_open_position(position_row) if position_row else None

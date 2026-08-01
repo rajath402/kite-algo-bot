@@ -13,8 +13,14 @@ from app.strategy.registry import AVAILABLE_STRATEGIES
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    from app.adaptive.scheduler import start_scheduler, stop_scheduler
+
     init_db()
-    yield
+    scheduler = start_scheduler()
+    try:
+        yield
+    finally:
+        stop_scheduler(scheduler)
 
 
 app = FastAPI(title="kite-algo-bot", lifespan=lifespan)

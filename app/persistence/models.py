@@ -120,6 +120,36 @@ class Position(SQLModel, table=True):
     net_pnl: Optional[float] = Field(default=None)
 
 
+class ShadowPosition(SQLModel, table=True):
+    """A non-active strategy's simulated position, tracked purely for
+    scoring (see app/adaptive/). Deliberately has NO foreign key to
+    OrderIntent and no relationship to Position — it must never be
+    joinable/confusable with real trades in /api/positions or /api/pnl.
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+
+    strategy_name: str = Field(index=True)
+    instrument_mode: InstrumentMode
+    tradingsymbol: str
+    exchange: str
+    direction: str  # LONG | SHORT
+    quantity: int
+
+    entry_price: float
+    entry_time: datetime = Field(default_factory=datetime.utcnow)
+    stop_loss: Optional[float] = Field(default=None)
+    target: Optional[float] = Field(default=None)
+
+    exit_price: Optional[float] = Field(default=None)
+    exit_time: Optional[datetime] = Field(default=None)
+    status: str = Field(default="OPEN")  # OPEN | CLOSED
+
+    gross_pnl: Optional[float] = Field(default=None)
+    costs: Optional[float] = Field(default=None)
+    net_pnl: Optional[float] = Field(default=None)
+
+
 class EventLog(SQLModel, table=True):
     """Generic append-only audit stream: circuit-breaker trips, strategy
     switches, daily-auth failures, reconciliation halts, etc. Kept separate

@@ -128,12 +128,11 @@ def test_positions_reflect_engine_activity():
         timeframe=timedelta(minutes=1),
         strategies={"ema_crossover": EMACrossoverStrategy(fast_period=3, slow_period=5, default_quantity=2)},
     )
+    today_9_15 = datetime.combine(datetime.utcnow().date(), datetime.min.time()) + timedelta(hours=9, minutes=15)
     closes = [100, 100, 100, 100, 100, 101, 103, 106, 110, 115, 120, 118, 112, 104, 96, 90]
     for i, price in enumerate(closes):
-        engine.on_tick(
-            Tick(111, price, datetime(2026, 7, 31, 9, 15) + timedelta(minutes=i), volume_traded=1000 * (i + 1))
-        )
-    engine.on_tick(Tick(111, 90, datetime(2026, 7, 31, 9, 15) + timedelta(minutes=len(closes)), volume_traded=1000))
+        engine.on_tick(Tick(111, price, today_9_15 + timedelta(minutes=i), volume_traded=1000 * (i + 1)))
+    engine.on_tick(Tick(111, 90, today_9_15 + timedelta(minutes=len(closes)), volume_traded=1000))
 
     with _client() as client:
         positions = client.get("/api/positions").json()
