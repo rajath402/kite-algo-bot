@@ -264,3 +264,27 @@ def test_live_close_position_failure_leaves_position_open():
         assert result is None
         session.refresh(position)
         assert position.status == "OPEN"
+
+
+def test_find_orders_by_tag_returns_matching_orders():
+    from app.execution.order_executor import find_orders_by_tag
+
+    kite = MagicMock()
+    kite.orders.return_value = [
+        {"tag": "abc", "order_id": "1"},
+        {"tag": "xyz", "order_id": "2"},
+        {"tag": "abc", "order_id": "3"},
+    ]
+
+    matches = find_orders_by_tag(kite, "abc")
+
+    assert [m["order_id"] for m in matches] == ["1", "3"]
+
+
+def test_find_orders_by_tag_swallows_exceptions():
+    from app.execution.order_executor import find_orders_by_tag
+
+    kite = MagicMock()
+    kite.orders.side_effect = TimeoutError("network timeout")
+
+    assert find_orders_by_tag(kite, "abc") == []

@@ -5,7 +5,7 @@ singleton RuntimeConfig row from app.config.settings.
 from pathlib import Path
 from contextlib import contextmanager
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.config import settings
@@ -15,6 +15,16 @@ _db_path = Path(settings.database_path)
 _db_path.parent.mkdir(parents=True, exist_ok=True)
 
 engine = create_engine(f"sqlite:///{_db_path}", echo=False)
+
+# Columns added to an already-existing runtimeconfig table after its initial
+# release. SQLModel.metadata.create_all() only creates missing TABLES, not
+# columns on one that already exists on disk — this project has no real
+# migration tool yet, so this is a stopgap. Replace with Alembic before Phase 4
+# (going live) if the schema keeps growing.
+_ADDED_COLUMNS = [
+    ("reconciliation_halted", "BOOLEAN DEFAULT 0"),
+    ("bar_timeframe_minutes", "INTEGER DEFAULT 5"),
+]
 
 
 @event.listens_for(engine, "connect")
@@ -27,6 +37,13 @@ def _set_sqlite_pragma(dbapi_connection, _connection_record):
 
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
+    with engine.connect() as conn:
+        for column_name, column_def in _ADDED_COLUMNS:
+            try:
+                conn.execute(text(f"ALTER TABLE runtimeconfig ADD COLUMN {column_name} {column_def}"))
+                conn.commit()
+            except Exception:
+                pass  # column already exists
     with Session(engine) as session:
         if session.get(RuntimeConfig, 1) is None:
             session.add(
@@ -41,6 +58,7 @@ def init_db() -> None:
                     max_capital_per_trade=settings.max_capital_per_trade,
                     max_concurrent_positions=settings.max_concurrent_positions,
                     daily_loss_limit=settings.daily_loss_limit,
+                    bar_timeframe_minutes=settings.bar_timeframe_minutes,
                 )
             )
             session.commit()

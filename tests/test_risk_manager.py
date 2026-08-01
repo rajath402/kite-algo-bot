@@ -39,6 +39,26 @@ def test_circuit_breaker_does_not_block_exits():
     assert decision.quantity == 10
 
 
+def test_reconciliation_halted_blocks_new_entries():
+    gate = _unlimited_gate()
+    limits = RiskLimits(**{**DEFAULT_LIMITS.__dict__, "reconciliation_halted": True})
+    signal = Signal(SignalAction.BUY, quantity=10)
+
+    decision = gate.evaluate(signal, price=100, limits=limits, open_positions=[])
+    assert decision.approved is False
+    assert "reconciliation halted" in decision.reason
+
+
+def test_reconciliation_halted_does_not_block_exits():
+    gate = _unlimited_gate()
+    limits = RiskLimits(**{**DEFAULT_LIMITS.__dict__, "reconciliation_halted": True})
+    signal = Signal(SignalAction.EXIT, quantity=10)
+
+    decision = gate.evaluate(signal, price=100, limits=limits, open_positions=[])
+    assert decision.approved is True
+    assert decision.quantity == 10
+
+
 def test_position_sizing_cap_shrinks_quantity_to_fit_per_trade_capital():
     gate = _unlimited_gate()
     signal = Signal(SignalAction.BUY, quantity=1000)  # way more than affordable

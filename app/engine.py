@@ -57,6 +57,7 @@ def _to_risk_limits(config: RuntimeConfig) -> RiskLimits:
         max_capital_per_trade=config.max_capital_per_trade,
         max_concurrent_positions=config.max_concurrent_positions,
         circuit_breaker_tripped=config.circuit_breaker_tripped,
+        reconciliation_halted=config.reconciliation_halted,
     )
 
 
