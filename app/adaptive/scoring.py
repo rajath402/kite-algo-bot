@@ -52,16 +52,16 @@ def _closed_trades(session: Session, strategy_name: str, window_start: date) -> 
     return trades
 
 
-def compute_score_card(
-    session: Session,
+def score_card_from_trades(
     strategy_name: str,
-    config: RuntimeConfig,
-    as_of: Optional[date] = None,
+    trades: list[tuple[date, float]],
+    max_capital_per_trade: float,
 ) -> ScoreCard:
-    as_of = as_of or date.today()
-    window_start = as_of - timedelta(days=WINDOW_DAYS)
-    trades = _closed_trades(session, strategy_name, window_start)
-
+    """Pure: (date, net_pnl) pairs -> ScoreCard. Extracted out of
+    compute_score_card() so callers with their own in-memory trade list
+    (e.g. backtesting/, which never touches the DB) can compute the exact
+    same Sharpe-like score live/paper trading uses, for apples-to-apples
+    comparison."""
     trade_count = len(trades)
     distinct_days = len({d for d, _ in trades})
     eligible = distinct_days >= MIN_TRADING_DAYS and trade_count >= MIN_TRADES
@@ -85,7 +85,7 @@ def compute_score_card(
         peak = max(peak, cumulative)
         max_drawdown = max(max_drawdown, peak - cumulative)
 
-    score = (mean_daily / (stdev_daily + 1.0)) - (max_drawdown / config.max_capital_per_trade)
+    score = (mean_daily / (stdev_daily + 1.0)) - (max_drawdown / max_capital_per_trade)
 
     return ScoreCard(
         strategy_name=strategy_name,
@@ -97,6 +97,18 @@ def compute_score_card(
         max_drawdown=max_drawdown,
         score=score,
     )
+
+
+def compute_score_card(
+    session: Session,
+    strategy_name: str,
+    config: RuntimeConfig,
+    as_of: Optional[date] = None,
+) -> ScoreCard:
+    as_of = as_of or date.today()
+    window_start = as_of - timedelta(days=WINDOW_DAYS)
+    trades = _closed_trades(session, strategy_name, window_start)
+    return score_card_from_trades(strategy_name, trades, config.max_capital_per_trade)
 
 
 def compute_all_scores(

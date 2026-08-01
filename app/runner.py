@@ -97,7 +97,7 @@ def _refill_history(engine, kite) -> None:
     computed off only the first few live bars after a cold start or
     reconnect. Wired as both MarketDataIngestor's on_reconnect_callback and
     an explicit cold-start call in _build_pipeline()."""
-    from app.ingestion.candles import Candle
+    from app.ingestion.candles import candles_from_kite_rows
 
     interval = _TIMEFRAME_TO_INTERVAL.get(engine.timeframe)
     if interval is None:
@@ -107,20 +107,7 @@ def _refill_history(engine, kite) -> None:
         now = datetime.utcnow()
         from_dt = now.replace(hour=3, minute=45, second=0, microsecond=0)  # 09:15 IST == 03:45 UTC
         rows = kite.historical_data(engine.instrument_token, from_dt, now, interval)
-        candles = [
-            Candle(
-                instrument_token=engine.instrument_token,
-                timeframe=engine.timeframe,
-                start_time=row["date"],
-                end_time=row["date"] + engine.timeframe,
-                open=row["open"],
-                high=row["high"],
-                low=row["low"],
-                close=row["close"],
-                volume=row.get("volume", 0),
-            )
-            for row in rows
-        ]
+        candles = candles_from_kite_rows(rows, engine.instrument_token, engine.timeframe)
         engine.candle_store.seed_history(engine.instrument_token, engine.timeframe, candles)
         logger.info("Refilled %d historical candles for %s", len(candles), engine.tradingsymbol)
     except Exception:

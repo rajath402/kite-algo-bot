@@ -6,6 +6,7 @@ Defaults to **paper trading** (simulated fills, real P&L math, no real orders) u
 
 ## Status
 
+Paper-trading MVP is complete: all 5 strategies (EMA crossover, RSI+VWAP, Supertrend, Bollinger breakout, ORB), the dashboard, the risk gate + circuit breaker, adaptive strategy selection (off by default until real trade history exists), the production runner (daily login automation, startup/periodic broker reconciliation, auto square-off), and an offline backtesting CLI are all built and merged. Going live with real orders is intentionally not yet enabled; that's gated on accumulating real paper-trading days first.
 Paper-trading MVP is complete: all 5 strategies (EMA crossover, RSI+VWAP, Supertrend, Bollinger breakout, ORB), the dashboard, the risk gate + circuit breaker, adaptive strategy selection (off by default until real trade history exists), and the production runner — daily login automation, startup/periodic broker reconciliation, and auto square-off — are all built and merged. Going live with real orders is intentionally not yet enabled; that's gated on accumulating real paper-trading days first.
 
 ## Setup
@@ -40,6 +41,21 @@ Trading mode, instrument/tradingsymbol/exchange/lot size/bar timeframe, active s
 ```bash
 pytest
 ```
+
+## Backtesting
+
+Replays historical OHLCV candles through the same `Strategy` interface live/paper trading uses, so you can evaluate a strategy in minutes instead of waiting months for real trade history. It's a standalone CLI — no dashboard, no database, and (with a local CSV) no `.env` setup at all.
+
+```bash
+python -m backtesting.cli \
+    --symbol RELIANCE --exchange NSE \
+    --from 2025-01-01 --to 2025-06-30 --timeframe 5 \
+    --source csv:path/to/reliance_5min.csv --strategy all
+```
+
+- `--source csv:<path>` reads a local CSV with a `date,open,high,low,close,volume` header (matches Kite's own historical-data export, and Yahoo Finance/stooq exports with no pre-processing) — the primary path, since Kite's historical-data API carries its own separate monthly fee. `--source kite` uses a real Kite account instead, if you have that subscription.
+- `--strategy all` (default) runs all 5 built-in strategies over the same data and prints a summary table (trades, win rate, net P&L, max drawdown, and the same risk-adjusted score/eligibility floor the live adaptive-selection layer uses — see `backtesting/fixtures/sample_candles.csv` for a tiny example file, or `--strategy ema_crossover` etc. for just one).
+- Known limitations (by design, not bugs): each strategy is backtested as if it had the whole capital pool to itself — no cross-strategy capital contention within one run; the daily-loss circuit breaker is never replayed; indicators recompute from the full candle window every bar, so a full year of 1-minute data across all 5 strategies can take tens of seconds to minutes.
 
 ## Plan
 
