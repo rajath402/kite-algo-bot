@@ -7,6 +7,7 @@ Defaults to **paper trading** (simulated fills, real P&L math, no real orders) u
 ## Status
 
 Paper-trading MVP is complete: all 5 strategies (EMA crossover, RSI+VWAP, Supertrend, Bollinger breakout, ORB), the dashboard, the risk gate + circuit breaker, adaptive strategy selection (off by default until real trade history exists), the production runner (daily login automation, startup/periodic broker reconciliation, auto square-off), and an offline backtesting CLI are all built and merged. Going live with real orders is intentionally not yet enabled; that's gated on accumulating real paper-trading days first.
+Paper-trading MVP is complete: all 5 strategies (EMA crossover, RSI+VWAP, Supertrend, Bollinger breakout, ORB), the dashboard, the risk gate + circuit breaker, adaptive strategy selection (off by default until real trade history exists), and the production runner — daily login automation, startup/periodic broker reconciliation, and auto square-off — are all built and merged. Going live with real orders is intentionally not yet enabled; that's gated on accumulating real paper-trading days first.
 
 ## Setup
 
