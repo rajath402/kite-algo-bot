@@ -12,6 +12,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
 from sqlmodel import select
 
+from app.adaptive.scoring import compute_all_scores
 from app.broker import auth, kite_client
 from app.config import InstrumentMode, TradingMode
 from app.persistence.db import get_runtime_config, get_session
@@ -169,12 +170,46 @@ def get_pnl() -> dict:
         }
 
 
+@router.get("/api/adaptive")
+def get_adaptive() -> dict:
+    with get_session() as session:
+        config = get_runtime_config(session)
+        scores = compute_all_scores(session, list(AVAILABLE_STRATEGIES.keys()), config)
+        recent_switches = session.exec(
+            select(EventLog)
+            .where(EventLog.event_type == "ADAPTIVE_STRATEGY_SWITCH")
+            .order_by(EventLog.created_at.desc())
+            .limit(10)
+        ).all()
+
+        return {
+            "adaptive_mode": config.adaptive_mode,
+            "active_strategy": config.active_strategy,
+            "scores": {
+                name: {
+                    "trade_count": card.trade_count,
+                    "distinct_trading_days": card.distinct_trading_days,
+                    "eligible": card.eligible,
+                    "mean_daily_pnl": card.mean_daily_pnl,
+                    "stdev_daily_pnl": card.stdev_daily_pnl,
+                    "max_drawdown": card.max_drawdown,
+                    "score": card.score,
+                }
+                for name, card in scores.items()
+            },
+            "recent_switches": [
+                {"created_at": event.created_at, "message": event.message} for event in recent_switches
+            ],
+        }
+
+
 def _dashboard_snapshot() -> dict:
     return jsonable_encoder(
         {
             "status": get_status(),
             "positions": get_positions(),
             "pnl": get_pnl(),
+            "adaptive": get_adaptive(),
         }
     )
 

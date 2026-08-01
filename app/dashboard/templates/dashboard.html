@@ -112,6 +112,13 @@
         <label for="lot-size">Lot size</label>
         <input id="lot-size" type="number" min="1" value="{{ config.lot_size }}">
       </div>
+      <div class="field">
+        <label for="adaptive-mode">Adaptive strategy selection</label>
+        <select id="adaptive-mode">
+          <option value="false" {% if not config.adaptive_mode %}selected{% endif %}>Off</option>
+          <option value="true" {% if config.adaptive_mode %}selected{% endif %}>On</option>
+        </select>
+      </div>
     </div>
     <button class="primary" onclick="applyConfig()">Apply</button>
     <button class="danger" id="reset-breaker-btn" style="display:none" onclick="resetBreaker()">Reset circuit breaker</button>
@@ -141,6 +148,21 @@
       <tbody></tbody>
     </table></div>
     <div class="empty" id="open-empty">No open positions.</div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Adaptive strategy selection <span id="adaptive-status-badge" class="badge paper">off</span></h3>
+    <div class="note">Runs every enabled strategy in shadow/paper mode and, once per day, activates the best-scoring strategy that has cleared the eligibility floor (20+ distinct trading days AND 50+ trades in a rolling 90-day window). Below that floor a strategy is simply not eligible yet, regardless of adaptive mode — this is what keeps the layer inert until real paper-trading history accumulates.</div>
+    <div class="overflow"><table id="adaptive-scores-table">
+      <thead><tr><th>Strategy</th><th>Active</th><th>Trades</th><th>Trading days</th><th>Eligible</th><th>Score</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <h4 style="margin-bottom:6px">Recent switches</h4>
+    <div class="overflow"><table id="adaptive-switches-table">
+      <thead><tr><th>When</th><th>Detail</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="empty" id="adaptive-switches-empty">No switches yet.</div>
   </div>
 
   <div class="card">
@@ -195,6 +217,30 @@ function render(snapshot) {
     openBody.appendChild(tr);
   }
 
+  const adaptive = snapshot.adaptive;
+  const adaptiveBadge = document.getElementById('adaptive-status-badge');
+  adaptiveBadge.textContent = adaptive.adaptive_mode ? 'on' : 'off';
+  adaptiveBadge.className = 'badge ' + (adaptive.adaptive_mode ? 'live' : 'paper');
+
+  const scoresBody = document.querySelector('#adaptive-scores-table tbody');
+  scoresBody.innerHTML = '';
+  for (const [name, card] of Object.entries(adaptive.scores)) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${name}</td><td>${name === adaptive.active_strategy ? 'yes' : ''}</td>
+      <td>${card.trade_count}</td><td>${card.distinct_trading_days}</td>
+      <td>${card.eligible ? 'yes' : 'no'}</td><td>${card.eligible ? fmt(card.score) : '—'}</td>`;
+    scoresBody.appendChild(tr);
+  }
+
+  const switchesBody = document.querySelector('#adaptive-switches-table tbody');
+  switchesBody.innerHTML = '';
+  document.getElementById('adaptive-switches-empty').style.display = adaptive.recent_switches.length ? 'none' : 'block';
+  for (const s of adaptive.recent_switches) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${s.created_at}</td><td>${s.message}</td>`;
+    switchesBody.appendChild(tr);
+  }
+
   const closedBody = document.querySelector('#closed-positions-table tbody');
   closedBody.innerHTML = '';
   document.getElementById('closed-empty').style.display = positions.closed.length ? 'none' : 'block';
@@ -228,6 +274,7 @@ async function applyConfig() {
       tradingsymbol: document.getElementById('tradingsymbol').value,
       exchange: document.getElementById('exchange').value,
       lot_size: parseInt(document.getElementById('lot-size').value, 10),
+      adaptive_mode: document.getElementById('adaptive-mode').value === 'true',
     }),
   });
 }
