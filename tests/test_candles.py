@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from app.ingestion.candles import CandleAggregator, CandleStore, Tick
+from app.ingestion.candles import CandleAggregator, CandleStore, Tick, candles_from_kite_rows
 
 ONE_MIN = timedelta(minutes=1)
 
@@ -85,3 +85,30 @@ def test_candle_store_trims_history_to_max():
 
     history = store.history(111, ONE_MIN)
     assert len(history) <= 3
+
+
+def test_candles_from_kite_rows_maps_fields_and_synthesizes_end_time():
+    rows = [
+        {"date": datetime(2026, 7, 1, 9, 15), "open": 100.0, "high": 101.0, "low": 99.5, "close": 100.5, "volume": 5000},
+        {"date": datetime(2026, 7, 1, 9, 20), "open": 100.5, "high": 102.0, "low": 100.0, "close": 101.5, "volume": 6200},
+    ]
+
+    candles = candles_from_kite_rows(rows, instrument_token=111, timeframe=ONE_MIN)
+
+    assert len(candles) == 2
+    assert candles[0].instrument_token == 111
+    assert candles[0].timeframe == ONE_MIN
+    assert candles[0].start_time == datetime(2026, 7, 1, 9, 15)
+    assert candles[0].end_time == datetime(2026, 7, 1, 9, 16)  # start + timeframe, not in the row
+    assert candles[0].open == 100.0
+    assert candles[0].close == 100.5
+    assert candles[0].volume == 5000
+    assert candles[1].start_time == datetime(2026, 7, 1, 9, 20)
+
+
+def test_candles_from_kite_rows_defaults_missing_volume_to_zero():
+    rows = [{"date": datetime(2026, 7, 1, 9, 15), "open": 100.0, "high": 101.0, "low": 99.5, "close": 100.5}]
+
+    candles = candles_from_kite_rows(rows, instrument_token=111, timeframe=ONE_MIN)
+
+    assert candles[0].volume == 0

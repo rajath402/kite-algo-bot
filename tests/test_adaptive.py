@@ -162,6 +162,33 @@ def test_shadow_tracker_reconciles_active_strategy_by_force_closing():
 # -- scoring.py ----------------------------------------------------------
 
 
+def test_score_card_from_trades_matches_hand_computed_values():
+    from app.adaptive.scoring import score_card_from_trades
+    from datetime import date
+
+    trades = [(date(2026, 7, 1), 10.0), (date(2026, 7, 1), 10.0), (date(2026, 7, 2), 20.0)]
+
+    card = score_card_from_trades("ema_crossover", trades, max_capital_per_trade=10_000)
+
+    assert card.trade_count == 3
+    assert card.distinct_trading_days == 2
+    assert card.eligible is False  # well below the 20-day/50-trade floor
+    assert card.mean_daily_pnl == 20.0  # (20 + 20) / 2 days
+    assert card.stdev_daily_pnl == 0.0  # both days net exactly +20
+    assert card.max_drawdown == 0.0
+    assert card.score == 20.0  # (20 / (0 + 1)) - (0 / 10000)
+
+
+def test_score_card_from_trades_empty_is_ineligible_with_negative_infinity_score():
+    from app.adaptive.scoring import score_card_from_trades
+
+    card = score_card_from_trades("ema_crossover", [], max_capital_per_trade=10_000)
+
+    assert card.trade_count == 0
+    assert card.eligible is False
+    assert card.score == float("-inf")
+
+
 def test_score_card_ineligible_below_floor():
     from app.adaptive.scoring import compute_score_card
     from app.persistence import db as db_module

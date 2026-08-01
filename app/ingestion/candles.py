@@ -38,6 +38,31 @@ def _bucket_start(timestamp: datetime, timeframe: timedelta) -> datetime:
     return epoch + bucket_index * timeframe
 
 
+def candles_from_kite_rows(rows: list[dict], instrument_token: int, timeframe: timedelta) -> list[Candle]:
+    """Turns kite.historical_data()-shaped rows into Candle objects.
+
+    Shared by app/runner.py's live history-refill and backtesting's
+    KiteHistoricalDataSource, so both interpret Kite's historical-data
+    response identically. Row shape: row["date"] plus open/high/low/close,
+    row.get("volume", 0). end_time is synthesized as row["date"] + timeframe
+    since Kite's historical_data() doesn't return one.
+    """
+    return [
+        Candle(
+            instrument_token=instrument_token,
+            timeframe=timeframe,
+            start_time=row["date"],
+            end_time=row["date"] + timeframe,
+            open=row["open"],
+            high=row["high"],
+            low=row["low"],
+            close=row["close"],
+            volume=row.get("volume", 0),
+        )
+        for row in rows
+    ]
+
+
 class CandleAggregator:
     """Aggregates ticks for ONE instrument into fixed-size candles.
 
