@@ -91,3 +91,20 @@ def alert_auth_failure(error: str) -> bool:
     """Notify the operator that the daily Kite login/auth attempt failed."""
     message = f"⚠️ Kite authentication failed\n{error}"
     return send_alert(message)
+
+
+def alert_headless_login_failure(stage: str, detail: str) -> bool:
+    """Notify the operator that the automated daily login failed, tagged with
+    which stage broke (SELECTOR/CREDENTIALS/TOTP/FLOW) so it's clear whether
+    the fix is a password, a TOTP secret, or Kite's page having changed."""
+    message = f"⚠️ Automated Kite login failed at stage {stage}\n{detail}\nManual login via the dashboard still works."
+    return send_alert(message)
+
+
+def alert_reconciliation_mismatch(mismatches: list, urgent: bool = False) -> bool:
+    """Notify the operator that local state disagrees with the broker and new
+    entries have been halted pending manual review."""
+    prefix = "🛑" if urgent else "⚠️"
+    detail = "\n".join(str(m) for m in mismatches)
+    message = f"{prefix} Reconciliation mismatch — new entries halted\n{detail}"
+    return send_alert(message)

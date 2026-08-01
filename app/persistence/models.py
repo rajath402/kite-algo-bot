@@ -40,6 +40,18 @@ class RuntimeConfig(SQLModel, table=True):
     circuit_breaker_tripped: bool = Field(default=False)
     circuit_breaker_tripped_on: Optional[str] = Field(default=None)  # date str, reset daily
 
+    # Set when an automated system (startup/periodic broker reconciliation, or
+    # the production runner giving up after repeated internal crashes) stops
+    # trusting itself enough to open new positions. Unlike circuit_breaker_tripped,
+    # this does NOT auto-reset on a new trading day — it signals a trust problem
+    # that needs a human look, cleared only via an explicit dashboard action.
+    reconciliation_halted: bool = Field(default=False)
+
+    # The engine's candle timeframe. Restart-required to take effect, same
+    # category as tradingsymbol/exchange/lot_size below — the live KiteTicker
+    # subscription and TradingEngine are both fixed at process startup.
+    bar_timeframe_minutes: int = Field(default=5)
+
     updated_at: datetime = Field(default_factory=datetime.utcnow)
 
 

@@ -57,6 +57,12 @@ class MarketDataIngestor:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._ever_connected = False
 
+        # Set (from the event loop, via the same call_soon_threadsafe bridge
+        # used elsewhere in this class) when KiteTicker gives up reconnecting.
+        # Lets a caller (app/runner.py) distinguish "the feed is down" from
+        # "no ticks have arrived yet" — this class only logs that today.
+        self.feed_down_event = asyncio.Event()
+
         self.ticker = ticker_cls(api_key, access_token)
         self.ticker.on_ticks = self._on_ticks
         self.ticker.on_connect = self._on_connect
@@ -83,8 +89,10 @@ class MarketDataIngestor:
         ws.set_mode(ws.MODE_FULL, self.instrument_tokens)
         if self._ever_connected:
             logger.warning("KiteTicker reconnected — refilling indicator state from history")
-            if self._loop is not None and self.on_reconnect_callback is not None:
-                self._loop.call_soon_threadsafe(self.on_reconnect_callback)
+            if self._loop is not None:
+                self._loop.call_soon_threadsafe(self.feed_down_event.clear)
+                if self.on_reconnect_callback is not None:
+                    self._loop.call_soon_threadsafe(self.on_reconnect_callback)
         self._ever_connected = True
 
     def _on_close(self, _ws, code, reason) -> None:
@@ -95,3 +103,5 @@ class MarketDataIngestor:
 
     def _on_noreconnect(self, _ws) -> None:
         logger.error("KiteTicker gave up reconnecting — market data feed is down")
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self.feed_down_event.set)

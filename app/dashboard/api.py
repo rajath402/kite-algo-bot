@@ -48,6 +48,10 @@ def exchange(body: ExchangeRequest) -> dict:
     except auth.AuthError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     kite_client.reset_client()
+
+    from app.runner import notify_auth_refreshed
+
+    notify_auth_refreshed()  # a manual paste gets the same pipeline-rebuild handshake as an automated login
     return {"status": "authenticated"}
 
 
@@ -69,6 +73,7 @@ class ConfigUpdate(BaseModel):
     tradingsymbol: Optional[str] = None
     exchange: Optional[str] = None
     lot_size: Optional[int] = None
+    bar_timeframe_minutes: Optional[int] = None
 
 
 @router.post("/api/config")
@@ -83,6 +88,8 @@ def update_config(body: ConfigUpdate) -> RuntimeConfig:
         raise HTTPException(status_code=400, detail="max_concurrent_positions must be positive")
     if body.lot_size is not None and body.lot_size <= 0:
         raise HTTPException(status_code=400, detail="lot_size must be positive")
+    if body.bar_timeframe_minutes is not None and body.bar_timeframe_minutes <= 0:
+        raise HTTPException(status_code=400, detail="bar_timeframe_minutes must be positive")
     if body.tradingsymbol is not None and not body.tradingsymbol.strip():
         raise HTTPException(status_code=400, detail="tradingsymbol cannot be blank")
     if body.exchange is not None and not body.exchange.strip():
@@ -113,6 +120,29 @@ def reset_circuit_breaker() -> RuntimeConfig:
         session.commit()
         session.refresh(config)
         return config
+
+
+@router.post("/api/reconciliation/reset")
+def reset_reconciliation_halt() -> RuntimeConfig:
+    """Deliberate, separate action from the general config update — mirrors
+    /api/circuit-breaker/reset exactly, since a reconciliation halt
+    shouldn't be clearable by accident any more than a circuit-breaker trip
+    is."""
+    with get_session() as session:
+        config = get_runtime_config(session)
+        config.reconciliation_halted = False
+        session.add(config)
+        session.add(EventLog(event_type="RECONCILIATION_RESET", message="Manually reset from the dashboard"))
+        session.commit()
+        session.refresh(config)
+        return config
+
+
+@router.get("/api/runner-health")
+def get_runner_health() -> dict:
+    from app.runner import health
+
+    return health()
 
 
 def _unrealized_pnl(position: Position) -> Optional[float]:
@@ -210,6 +240,7 @@ def _dashboard_snapshot() -> dict:
             "positions": get_positions(),
             "pnl": get_pnl(),
             "adaptive": get_adaptive(),
+            "runner": get_runner_health(),
         }
     )
 

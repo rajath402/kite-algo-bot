@@ -26,6 +26,16 @@ from app.persistence.models import EventLog, Order, OrderIntent, Position
 from paper_trading.simulator import PaperPosition, PaperTradingSimulator
 
 
+def find_orders_by_tag(kite, tag: str) -> list[dict]:
+    """Looks up orders by Kite's `tag` field — the idempotency anchor used
+    everywhere an ambiguous order outcome needs resolving before ever
+    retrying or reconciling local state against the broker."""
+    try:
+        return [o for o in kite.orders() if o.get("tag") == tag]
+    except Exception:
+        return []
+
+
 @dataclass(frozen=True)
 class OrderRequest:
     strategy_name: str
@@ -201,10 +211,7 @@ class OrderExecutor:
         kite = get_kite()
         intent.raw_response = error
 
-        try:
-            matching = [o for o in kite.orders() if o.get("tag") == intent.id]
-        except Exception:
-            matching = []
+        matching = find_orders_by_tag(kite, intent.id)
 
         if matching:
             intent.status = "CONFIRMED"

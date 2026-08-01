@@ -24,6 +24,7 @@ class RiskLimits:
     max_capital_per_trade: float
     max_concurrent_positions: int
     circuit_breaker_tripped: bool
+    reconciliation_halted: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,9 @@ class RiskGate:
         # BUY / SELL (new entry) — the full ordered check chain applies
         if limits.circuit_breaker_tripped:
             return RiskDecision(approved=False, reason="circuit breaker tripped — new entries blocked")
+
+        if limits.reconciliation_halted:
+            return RiskDecision(approved=False, reason="reconciliation halted — new entries blocked pending manual review")
 
         if signal.quantity <= 0:
             return RiskDecision(approved=False, reason="strategy proposed zero/negative quantity")

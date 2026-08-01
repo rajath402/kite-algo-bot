@@ -96,6 +96,41 @@ async def test_reconnect_triggers_callback_only_after_first_connect():
     assert calls == [1]
 
 
+@pytest.mark.asyncio
+async def test_noreconnect_sets_feed_down_event():
+    ingestor = MarketDataIngestor(
+        api_key="key",
+        access_token="token",
+        instrument_tokens=[111],
+        ticker_cls=FakeKiteTicker,
+    )
+    await ingestor.start()
+    assert ingestor.feed_down_event.is_set() is False
+
+    ingestor.ticker.on_noreconnect(ingestor.ticker)
+    await asyncio.sleep(0)
+    assert ingestor.feed_down_event.is_set() is True
+
+
+@pytest.mark.asyncio
+async def test_reconnect_clears_feed_down_event():
+    ingestor = MarketDataIngestor(
+        api_key="key",
+        access_token="token",
+        instrument_tokens=[111],
+        ticker_cls=FakeKiteTicker,
+    )
+    await ingestor.start()
+    ingestor.ticker.on_connect(ingestor.ticker, {})  # first connect
+    ingestor.ticker.on_noreconnect(ingestor.ticker)
+    await asyncio.sleep(0)
+    assert ingestor.feed_down_event.is_set() is True
+
+    ingestor.ticker.on_connect(ingestor.ticker, {})  # reconnect
+    await asyncio.sleep(0)
+    assert ingestor.feed_down_event.is_set() is False
+
+
 def test_stop_closes_the_ticker():
     ingestor = MarketDataIngestor(
         api_key="key",

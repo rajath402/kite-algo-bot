@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     max_capital_per_trade: float = 10_000
     max_concurrent_positions: int = 2
     daily_loss_limit: float = 1_000
+    bar_timeframe_minutes: int = 5
 
     # Dashboard
     dashboard_username: str = "admin"

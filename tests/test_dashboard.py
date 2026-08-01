@@ -109,7 +109,53 @@ def test_websocket_pushes_a_snapshot():
             assert "status" in message
             assert "positions" in message
             assert "pnl" in message
+            assert "runner" in message
             assert message["status"]["trading_mode"] == "paper"
+
+
+def test_reconciliation_reset_endpoint():
+    with _client() as client:
+        from app.persistence import db as db_module
+
+        with db_module.get_session() as session:
+            config = db_module.get_runtime_config(session)
+            config.reconciliation_halted = True
+            session.add(config)
+            session.commit()
+
+        status = client.get("/api/status").json()
+        assert status["reconciliation_halted"] is True
+
+        response = client.post("/api/reconciliation/reset")
+        assert response.status_code == 200
+        assert response.json()["reconciliation_halted"] is False
+
+        status = client.get("/api/status").json()
+        assert status["reconciliation_halted"] is False
+
+
+def test_runner_health_endpoint_returns_safe_default_shape():
+    with _client() as client:
+        response = client.get("/api/runner-health")
+        assert response.status_code == 200
+        body = response.json()
+        assert "state" in body
+        assert "connected" in body
+        assert "last_tick_at" in body
+        assert "last_error" in body
+
+
+def test_update_config_changes_bar_timeframe_minutes():
+    with _client() as client:
+        response = client.post("/api/config", json={"bar_timeframe_minutes": 15})
+        assert response.status_code == 200
+        assert response.json()["bar_timeframe_minutes"] == 15
+
+
+def test_update_config_rejects_non_positive_bar_timeframe():
+    with _client() as client:
+        response = client.post("/api/config", json={"bar_timeframe_minutes": 0})
+        assert response.status_code == 400
 
 
 def test_positions_reflect_engine_activity():
