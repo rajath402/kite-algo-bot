@@ -6,7 +6,7 @@ Defaults to **paper trading** (simulated fills, real P&L math, no real orders) u
 
 ## Status
 
-Phase 1 in progress: project scaffold, runtime config, Kite auth (manual `request_token` login), and persistence models are in place. Market data ingestion, strategies, the risk gate, and the full dashboard come next.
+Paper-trading MVP is complete: all 5 strategies (EMA crossover, RSI+VWAP, Supertrend, Bollinger breakout, ORB), the dashboard, the risk gate + circuit breaker, adaptive strategy selection (off by default until real trade history exists), and the production runner — daily login automation, startup/periodic broker reconciliation, and auto square-off — are all built and merged. Going live with real orders is intentionally not yet enabled; that's gated on accumulating real paper-trading days first.
 
 ## Setup
 
@@ -20,13 +20,26 @@ cp .env.example .env
 # and generate SECRET_ENCRYPTION_KEY:
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 
+# Optional — only needed if you want to try automated daily login (set
+# KITE_LOGIN_ID/KITE_LOGIN_PASSWORD/KITE_TOTP_SECRET in .env). The manual
+# login flow below never touches Playwright.
+playwright install chromium
+
 uvicorn app.main:app --reload
 ```
 
-Then:
-1. `GET /auth/login-url` for the Kite login link, log in in your browser.
-2. Copy the `request_token` from the redirect URL.
-3. `POST /auth/exchange {"request_token": "..."}` to complete login. The access token is encrypted at rest and refreshed daily (manual for now; automated in a later phase).
+Then open `http://127.0.0.1:8000/` in a browser for the dashboard:
+
+1. Use the "Kite login" card: click **Get login link**, log in on Kite's site, copy the `request_token` from the redirect URL, paste it in and click **Submit**.
+2. The access token is encrypted at rest and refreshed daily (automatically, if `KITE_LOGIN_ID`/`KITE_LOGIN_PASSWORD`/`KITE_TOTP_SECRET` are set; otherwise repeat step 1 each trading morning).
+
+Trading mode, instrument/tradingsymbol/exchange/lot size/bar timeframe, active strategy, adaptive mode, and risk limits are all editable from the same dashboard page without restarting the app — except tradingsymbol/exchange/lot size/bar timeframe, which need a restart to take effect since the live market-data subscription is fixed at startup (see the note under the dashboard's Controls card).
+
+### Running tests
+
+```bash
+pytest
+```
 
 ## Plan
 
