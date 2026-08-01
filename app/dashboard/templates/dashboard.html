@@ -4,108 +4,299 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>kite-algo-bot</title>
+<script>
+(function () {
+  try {
+    var saved = localStorage.getItem('kite-dashboard-theme');
+    document.documentElement.setAttribute('data-app-theme', saved || 'warm');
+  } catch (e) {
+    document.documentElement.setAttribute('data-app-theme', 'warm');
+  }
+})();
+</script>
 <style>
   :root {
-    color-scheme: light;
-    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-secondary: #52514e;
-    --ink-muted: #898781; --border: rgba(11,11,11,0.10); --gridline: #e1e0d9;
-    --accent: #2a78d6; --pos: #006300; --neg: #d03b3b;
-    --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:where(:not([data-theme="light"])) {
-      color-scheme: dark;
-      --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-secondary: #c3c2b7;
-      --ink-muted: #898781; --border: rgba(255,255,255,0.10); --gridline: #2c2c2a;
-      --accent: #3987e5; --pos: #0ca30c; --neg: #e66767;
-    }
-  }
-  :root[data-theme="dark"] {
+    /* Fallback tokens (also = the "warm" theme's values, used before/without JS) */
+    --page-bg: radial-gradient(ellipse at top, #241a08 0%, #140d03 60%);
+    --surface: rgba(38, 29, 15, 0.72); --card-blur: none;
+    --ink: #fff8ec; --ink-secondary: #e4d3ad; --ink-muted: #a9906a;
+    --border: rgba(255, 215, 140, 0.18); --gridline: rgba(255, 215, 140, 0.12);
+    --accent: #e0a92e; --accent-2: #1f9d63;
+    --btn-gradient: linear-gradient(135deg, #e0a92e, #1f9d63);
+    --glow-accent: rgba(224, 169, 46, 0.45); --glow-accent-soft: rgba(224, 169, 46, 0.25);
+    --pos: #33e08a; --neg: #ff6a5f;
+    --glow-pos: rgba(51, 224, 138, 0.65); --glow-neg: rgba(255, 106, 95, 0.65);
+    --good: #33e08a; --warning: #ffcf4d; --serious: #ff9d4d; --critical: #ff6a5f;
+    --glow-good: rgba(51, 224, 138, 0.55); --glow-warning: rgba(255, 207, 77, 0.55);
+    --glow-serious: rgba(255, 157, 77, 0.55); --glow-critical: rgba(255, 106, 95, 0.65);
+    --row-hover: rgba(255, 215, 140, 0.08);
+    --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    --card-shadow-hover: 0 16px 40px rgba(0, 0, 0, 0.45);
+    --radius: 16px; --ease: cubic-bezier(.4,0,.2,1); --bounce: cubic-bezier(.34,1.56,.64,1);
+    --value-font: inherit;
     color-scheme: dark;
-    --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-secondary: #c3c2b7;
-    --ink-muted: #898781; --border: rgba(255,255,255,0.10); --gridline: #2c2c2a;
-    --accent: #3987e5; --pos: #0ca30c; --neg: #e66767;
   }
+
+  /* ============ THEME: gradient (Vibrant Gradient SaaS) ============ */
+  :root[data-app-theme="gradient"] {
+    --page-bg: #0d0e1a;
+    --surface: rgba(255, 255, 255, 0.07); --card-blur: blur(18px);
+    --ink: #f5f3ff; --ink-secondary: #c7c2e0; --ink-muted: #8b85ad;
+    --border: rgba(255, 255, 255, 0.14); --gridline: rgba(255, 255, 255, 0.10);
+    --accent: #7c3aed; --accent-2: #2563eb;
+    --btn-gradient: linear-gradient(135deg, #7c3aed, #2563eb);
+    --glow-accent: rgba(124, 58, 237, 0.55); --glow-accent-soft: rgba(124, 58, 237, 0.28);
+    --pos: #34d399; --neg: #fb7185;
+    --glow-pos: rgba(52, 211, 153, 0.6); --glow-neg: rgba(251, 113, 133, 0.6);
+    --good: #34d399; --warning: #fbbf24; --serious: #fb923c; --critical: #fb7185;
+    --glow-good: rgba(52, 211, 153, 0.5); --glow-warning: rgba(251, 191, 36, 0.5);
+    --glow-serious: rgba(251, 146, 60, 0.5); --glow-critical: rgba(251, 113, 133, 0.6);
+    --row-hover: rgba(255, 255, 255, 0.06);
+    --card-shadow: 0 10px 34px rgba(37, 20, 90, 0.35);
+    --card-shadow-hover: 0 20px 48px rgba(37, 20, 90, 0.5);
+    --bounce: cubic-bezier(.4,0,.2,1);
+  }
+
+  /* ============ THEME: neon (Neon Trading Terminal) ============ */
+  :root[data-app-theme="neon"] {
+    --page-bg: #050607;
+    --surface: rgba(6, 20, 16, 0.75); --card-blur: none;
+    --ink: #eafff5; --ink-secondary: #8fe0c2; --ink-muted: #4f8f78;
+    --border: rgba(0, 255, 180, 0.28); --gridline: rgba(0, 255, 180, 0.14);
+    --accent: #00e5ff; --accent-2: #ff2bd6;
+    --btn-gradient: linear-gradient(135deg, #00e5ff, #ff2bd6);
+    --glow-accent: rgba(0, 229, 255, 0.65); --glow-accent-soft: rgba(0, 229, 255, 0.3);
+    --pos: #39ff14; --neg: #ff2b54;
+    --glow-pos: rgba(57, 255, 20, 0.75); --glow-neg: rgba(255, 43, 84, 0.75);
+    --good: #39ff14; --warning: #f9ff4d; --serious: #ff9d4d; --critical: #ff2b54;
+    --glow-good: rgba(57, 255, 20, 0.65); --glow-warning: rgba(249, 255, 77, 0.6);
+    --glow-serious: rgba(255, 157, 77, 0.6); --glow-critical: rgba(255, 43, 84, 0.75);
+    --row-hover: rgba(0, 255, 180, 0.08);
+    --card-shadow: 0 0 24px rgba(0, 229, 255, 0.12);
+    --card-shadow-hover: 0 0 40px rgba(0, 229, 255, 0.28);
+    --value-font: "SF Mono", "Fira Code", Menlo, monospace;
+    --bounce: cubic-bezier(.2,.8,.2,1);
+  }
+
+  /* ============ THEME: warm (Warm Money-Themed Energetic) ============ */
+  :root[data-app-theme="warm"] {
+    --page-bg: radial-gradient(ellipse at top, #241a08 0%, #140d03 60%);
+    --surface: rgba(38, 29, 15, 0.72); --card-blur: none;
+    --ink: #fff8ec; --ink-secondary: #e4d3ad; --ink-muted: #a9906a;
+    --border: rgba(255, 215, 140, 0.18); --gridline: rgba(255, 215, 140, 0.12);
+    --accent: #e0a92e; --accent-2: #1f9d63;
+    --btn-gradient: linear-gradient(135deg, #e0a92e, #1f9d63);
+    --glow-accent: rgba(224, 169, 46, 0.45); --glow-accent-soft: rgba(224, 169, 46, 0.25);
+    --pos: #33e08a; --neg: #ff6a5f;
+    --glow-pos: rgba(51, 224, 138, 0.65); --glow-neg: rgba(255, 106, 95, 0.65);
+    --good: #33e08a; --warning: #ffcf4d; --serious: #ff9d4d; --critical: #ff6a5f;
+    --glow-good: rgba(51, 224, 138, 0.55); --glow-warning: rgba(255, 207, 77, 0.55);
+    --glow-serious: rgba(255, 157, 77, 0.55); --glow-critical: rgba(255, 106, 95, 0.65);
+    --row-hover: rgba(255, 215, 140, 0.08);
+    --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    --card-shadow-hover: 0 16px 40px rgba(0, 0, 0, 0.45);
+    --bounce: cubic-bezier(.34,1.56,.64,1);
+  }
+
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
-    margin: 0; background: var(--page); color: var(--ink);
+    margin: 0; color: var(--ink); background: var(--page-bg);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    transition: background 0.5s var(--ease), color 0.3s var(--ease);
+    min-height: 100vh;
   }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 72px; }
+  .wrap { position: relative; z-index: 1; max-width: 1040px; margin: 0 auto; padding: 28px 20px 72px; }
+
+  /* ---- animated theme background decoration ---- */
+  .theme-decor { position: fixed; inset: 0; overflow: hidden; z-index: 0; pointer-events: none; }
+  .blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.55; display: none; }
+  :root[data-app-theme="gradient"] .blob { display: block; }
+  .blob-1 { width: 480px; height: 480px; background: #7c3aed; top: -140px; left: -120px; animation: blobDrift1 18s ease-in-out infinite; }
+  .blob-2 { width: 420px; height: 420px; background: #2563eb; bottom: -160px; right: -100px; animation: blobDrift2 22s ease-in-out infinite; }
+  .blob-3 { width: 360px; height: 360px; background: #ec4899; top: 45%; left: 62%; animation: blobDrift3 26s ease-in-out infinite; }
+  @keyframes blobDrift1 { 0%, 100% { transform: translate(0,0) scale(1); } 50% { transform: translate(70px, 50px) scale(1.12); } }
+  @keyframes blobDrift2 { 0%, 100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-60px, -40px) scale(1.06); } }
+  @keyframes blobDrift3 { 0%, 100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-50px, 55px) scale(0.92); } }
+
+  .neon-grid {
+    display: none; position: absolute; inset: -50%;
+    background-image: linear-gradient(rgba(0,255,180,0.10) 1px, transparent 1px),
+                       linear-gradient(90deg, rgba(0,255,180,0.10) 1px, transparent 1px);
+    background-size: 42px 42px;
+    animation: gridScroll 14s linear infinite;
+  }
+  :root[data-app-theme="neon"] .neon-grid { display: block; }
+  @keyframes gridScroll { from { transform: translateY(0); } to { transform: translateY(42px); } }
 
   /* ---- top bar ---- */
-  .topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; }
-  .topbar h1 { font-size: 1.3rem; margin: 0; display: flex; align-items: center; gap: 10px; font-weight: 700; }
-  .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .sub { color: var(--ink-secondary); font-size: 0.85rem; margin-bottom: 22px; max-width: 70ch; }
-
-  /* ---- status badges (good/warning/critical/muted; dot carries hue, text stays ink) ---- */
-  .badge {
-    display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px;
-    font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink);
-    white-space: nowrap;
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    margin-bottom: 6px; border-radius: var(--radius); transition: background 0.4s var(--ease);
   }
-  .badge .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-  .badge.good { background: rgba(12,163,12,0.13); } .badge.good .dot { background: var(--good); }
-  .badge.warning { background: rgba(250,178,25,0.18); } .badge.warning .dot { background: var(--warning); }
-  .badge.critical { background: rgba(208,59,59,0.15); } .badge.critical .dot { background: var(--critical); }
-  .badge.muted { background: rgba(137,135,129,0.16); color: var(--ink-secondary); } .badge.muted .dot { background: var(--ink-muted); }
+  :root[data-app-theme="warm"] .topbar {
+    background: linear-gradient(120deg, #caa53d, #1f9d63, #d98a2b, #caa53d);
+    background-size: 300% 300%; animation: gradientShift 9s ease infinite;
+    padding: 16px 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+  }
+  :root[data-app-theme="warm"] .topbar, :root[data-app-theme="warm"] .topbar h1, :root[data-app-theme="warm"] .topbar .badge {
+    color: #1a1204;
+  }
+  :root[data-app-theme="gradient"] .topbar {
+    background: var(--surface); backdrop-filter: var(--card-blur); border: 1px solid var(--border);
+    padding: 16px 20px;
+  }
+  :root[data-app-theme="neon"] .topbar {
+    background: var(--surface); border: 1px solid var(--border); padding: 16px 20px;
+    box-shadow: var(--card-shadow);
+  }
+  @keyframes gradientShift { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+  .topbar h1 { font-size: 1.35rem; margin: 0; display: flex; align-items: center; gap: 10px; font-weight: 800; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .sub { color: var(--ink-secondary); font-size: 0.85rem; margin: 14px 0 22px; max-width: 70ch; }
+
+  /* ---- theme switcher ---- */
+  .theme-switcher {
+    display: flex; gap: 4px; background: rgba(0,0,0,0.18); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 999px; padding: 3px;
+  }
+  .theme-switcher button {
+    border: none; background: none; padding: 6px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+    color: inherit; opacity: 0.75; cursor: pointer; transition: all 0.25s var(--bounce);
+  }
+  .theme-switcher button.active { background: rgba(255,255,255,0.22); opacity: 1; transform: scale(1.05); }
+  .theme-switcher button:hover { opacity: 1; transform: translateY(-1px) scale(1.05); }
+
+  /* ---- status badges (dot carries hue + glow pulse, text stays ink) ---- */
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
+    font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink);
+    white-space: nowrap; transition: transform 0.2s var(--bounce);
+    font-family: var(--value-font);
+  }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; animation: dotPulse 1.8s ease-in-out infinite; }
+  @keyframes dotPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.55; transform: scale(0.8); } }
+  .badge.good { background: rgba(52,211,153,0.16); } .badge.good .dot { background: var(--good); box-shadow: 0 0 8px var(--glow-good); }
+  .badge.warning { background: rgba(251,191,36,0.18); animation: badgeGlow 1.6s ease-in-out infinite; --glow-color: var(--glow-warning); }
+  .badge.warning .dot { background: var(--warning); box-shadow: 0 0 8px var(--glow-warning); }
+  .badge.critical { background: rgba(251,113,133,0.18); animation: badgeGlow 1.1s ease-in-out infinite; --glow-color: var(--glow-critical); }
+  .badge.critical .dot { background: var(--critical); box-shadow: 0 0 10px var(--glow-critical); }
+  .badge.muted { background: rgba(137,135,129,0.18); color: var(--ink-secondary); } .badge.muted .dot { background: var(--ink-muted); animation: none; }
+  @keyframes badgeGlow {
+    0%, 100% { box-shadow: 0 0 0 0 var(--glow-color, transparent); }
+    50% { box-shadow: 0 0 16px 3px var(--glow-color, transparent); }
+  }
 
   /* ---- alert banner (safety-critical; always visible regardless of active tab) ---- */
   .alert-banner {
     display: none; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
-    background: rgba(208,59,59,0.10); border: 1px solid rgba(208,59,59,0.35); color: var(--ink);
-    padding: 11px 16px; border-radius: 10px; margin-bottom: 18px; font-size: 0.85rem; font-weight: 500;
+    background: rgba(251,113,133,0.14); border: 1px solid var(--critical); color: var(--ink);
+    padding: 12px 18px; border-radius: 12px; margin-bottom: 18px; font-size: 0.85rem; font-weight: 600;
+    animation: bannerIn 0.4s var(--ease) both, badgeGlow 1.8s ease-in-out infinite;
+    --glow-color: var(--glow-critical);
   }
+  @keyframes bannerIn { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
   .alert-banner button { flex: none; }
 
-  /* ---- tabs ---- */
-  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 22px; overflow-x: auto; }
+  /* ---- tabs (gradient pill, animated) ---- */
+  .tabs { display: flex; gap: 6px; margin-bottom: 22px; overflow-x: auto; padding-bottom: 4px; }
   .tab-btn {
-    padding: 10px 16px; font-size: 0.85rem; font-weight: 600; color: var(--ink-secondary);
-    background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap;
+    padding: 10px 18px; font-size: 0.85rem; font-weight: 700; color: var(--ink-secondary);
+    background: none; border: none; border-radius: 999px; cursor: pointer; white-space: nowrap;
+    transition: color 0.2s var(--ease), background 0.25s var(--ease), transform 0.25s var(--bounce), box-shadow 0.25s var(--ease);
   }
-  .tab-btn:hover { color: var(--ink); }
-  .tab-btn.active { color: var(--ink); border-bottom-color: var(--accent); }
+  .tab-btn:hover { color: var(--ink); transform: translateY(-2px); }
+  .tab-btn.active { color: #fff; background: var(--btn-gradient); box-shadow: 0 6px 18px var(--glow-accent); transform: translateY(-1px); }
   .tabpanel { display: none; }
-  .tabpanel.active { display: block; }
+  .tabpanel.active { display: block; animation: panelIn 0.4s var(--ease) both; }
+  @keyframes panelIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+  /* ---- staggered card/tile entrance (only on tab activation, not every WS refresh) ---- */
+  .tabpanel.active .card, .tabpanel.active .stat-tile { animation: cardIn 0.45s var(--ease) both; }
+  .tabpanel.active .card:nth-child(1), .tabpanel.active .stat-tile:nth-child(1) { animation-delay: 0s; }
+  .tabpanel.active .card:nth-child(2), .tabpanel.active .stat-tile:nth-child(2) { animation-delay: .06s; }
+  .tabpanel.active .card:nth-child(3), .tabpanel.active .stat-tile:nth-child(3) { animation-delay: .12s; }
+  .tabpanel.active .card:nth-child(4), .tabpanel.active .stat-tile:nth-child(4) { animation-delay: .18s; }
+  @keyframes cardIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 
   /* ---- cards & layout ---- */
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
-  .card h3 { margin: 0 0 14px; font-size: 0.95rem; }
+  .card {
+    background: var(--surface); backdrop-filter: var(--card-blur); -webkit-backdrop-filter: var(--card-blur);
+    border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 16px;
+    box-shadow: var(--card-shadow);
+    transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease), border-color 0.3s var(--ease);
+  }
+  .card:hover { transform: translateY(-4px); box-shadow: var(--card-shadow-hover); border-color: var(--accent); }
+  .card h3 { margin: 0 0 14px; font-size: 0.95rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .card h4 { margin: 18px 0 8px; font-size: 0.8rem; color: var(--ink-secondary); text-transform: uppercase; letter-spacing: 0.03em; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 
   /* ---- stat tiles ---- */
   .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 16px; }
-  .stat-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .stat-tile {
+    background: var(--surface); backdrop-filter: var(--card-blur); -webkit-backdrop-filter: var(--card-blur);
+    border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--card-shadow);
+    transition: transform 0.25s var(--bounce), box-shadow 0.25s var(--ease), border-color 0.25s var(--ease);
+  }
+  .stat-tile:hover { transform: translateY(-3px) scale(1.02); border-color: var(--accent); }
   .stat-tile .label { font-size: 0.72rem; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 8px; }
-  .stat-tile .value { font-size: 1.7rem; font-weight: 700; }
+  .stat-tile .value { font-size: 1.7rem; font-weight: 800; font-family: var(--value-font); transition: transform 0.15s var(--ease); }
   .stat-tile.primary .value { font-size: 2.3rem; }
   .pos { color: var(--pos); } .neg { color: var(--neg); }
+  .value.pos { text-shadow: 0 0 14px var(--glow-pos); } .value.neg { text-shadow: 0 0 14px var(--glow-neg); }
+  @keyframes tickBounce { 0% { transform: scale(1); } 35% { transform: scale(1.1); } 100% { transform: scale(1); } }
+  .value.tick { animation: tickBounce 0.45s var(--bounce); }
 
   label { display: block; font-size: 0.8rem; color: var(--ink-secondary); margin-bottom: 4px; }
   select, button, input[type=text], input[type=number] {
-    font-size: 0.9rem; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--surface); color: var(--ink); font-family: inherit;
+    font-size: 0.9rem; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.04); color: var(--ink); font-family: inherit;
+    transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease), transform 0.15s var(--bounce);
   }
   input[type=text], input[type=number], select { width: 100%; }
-  button { cursor: pointer; border-color: var(--border); }
-  button:hover { border-color: var(--ink-muted); }
-  button.primary { background: var(--accent); color: white; border-color: var(--accent); }
-  button.danger { background: var(--critical); color: white; border-color: var(--critical); }
+  input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow-accent-soft); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); transform: translateY(-1px); }
+  button.primary {
+    background: var(--btn-gradient); color: white; border: none;
+    box-shadow: 0 4px 16px var(--glow-accent);
+  }
+  button.primary:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 8px 24px var(--glow-accent); }
+  button.primary:active { transform: translateY(0) scale(0.97); }
+  button.danger {
+    background: linear-gradient(135deg, var(--critical), var(--serious)); color: white; border: none;
+    box-shadow: 0 4px 16px var(--glow-critical);
+  }
+  button.danger:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 8px 24px var(--glow-critical); }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 
   table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-  th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--gridline); font-variant-numeric: tabular-nums; }
-  th { color: var(--ink-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.02em; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--gridline); font-variant-numeric: tabular-nums; }
+  th { color: var(--ink-muted); font-weight: 700; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.02em; }
+  tbody tr { transition: background-color 0.15s var(--ease); }
+  tbody tr:hover { background-color: var(--row-hover); }
+  @keyframes rowIn { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+  tr.row-in { animation: rowIn 0.35s var(--ease) both; }
   .empty { color: var(--ink-muted); font-style: italic; padding: 10px 0; }
   .field { margin-bottom: 12px; }
   .note { color: var(--ink-muted); font-size: 0.75rem; margin-top: 10px; line-height: 1.5; }
   .overflow { overflow-x: auto; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important; animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important; scroll-behavior: auto !important;
+    }
+  }
 </style>
 </head>
 <body>
+<div class="theme-decor" aria-hidden="true">
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+  <div class="neon-grid"></div>
+</div>
 <div class="wrap">
   <div class="topbar">
     <h1>kite-algo-bot
@@ -115,6 +306,11 @@
       <span id="runner-badge" class="badge muted"><span class="dot"></span>runner</span>
       <span id="breaker-badge" class="badge critical" style="display:none"><span class="dot"></span>circuit breaker tripped</span>
       <span id="reconciliation-badge" class="badge critical" style="display:none"><span class="dot"></span>reconciliation halted</span>
+    </div>
+    <div class="theme-switcher" role="group" aria-label="Dashboard theme">
+      <button id="theme-btn-gradient" onclick="setAppTheme('gradient')">🌈 Gradient</button>
+      <button id="theme-btn-neon" onclick="setAppTheme('neon')">⚡ Neon</button>
+      <button id="theme-btn-warm" onclick="setAppTheme('warm')">🔥 Warm</button>
     </div>
   </div>
   <div class="sub">Paper-trading numbers include a modeled cost sheet (brokerage/STT/exchange/SEBI/stamp-duty/GST + slippage) — not just a raw price delta.</div>
@@ -383,6 +579,16 @@
 </div>
 
 <script>
+const APP_THEMES = ['gradient', 'neon', 'warm'];
+function setAppTheme(name) {
+  document.documentElement.setAttribute('data-app-theme', name);
+  try { localStorage.setItem('kite-dashboard-theme', name); } catch (e) {}
+  for (const t of APP_THEMES) {
+    document.getElementById('theme-btn-' + t).classList.toggle('active', t === name);
+  }
+}
+setAppTheme(document.documentElement.getAttribute('data-app-theme') || 'warm');
+
 const TABS = ['overview', 'positions', 'watchlist', 'strategy', 'risk', 'login'];
 function showTab(name) {
   for (const t of TABS) {
@@ -400,6 +606,44 @@ function pnlClass(n) { return n > 0 ? 'pos' : (n < 0 ? 'neg' : ''); }
 function setBadge(el, level, text) {
   el.className = 'badge ' + level;
   el.innerHTML = '<span class="dot"></span>' + text;
+}
+
+// Animates a stat-tile's number from its last rendered value to the new one,
+// and gives it a little "tick" bounce — the one animation that deliberately
+// DOES replay on every ~2s WebSocket push (unlike table rows, see below),
+// since it mirrors how a real trading ticker feels rather than a distraction.
+const _lastValues = {};
+function animateNumber(el, newValue, prefix) {
+  const key = el.id;
+  const from = _lastValues[key] !== undefined ? _lastValues[key] : newValue;
+  _lastValues[key] = newValue;
+  if (from === newValue || isNaN(from) || isNaN(newValue)) {
+    el.textContent = prefix + fmt(newValue);
+    return;
+  }
+  el.classList.remove('tick');
+  void el.offsetWidth; // restart the CSS animation even if it's already mid-run
+  el.classList.add('tick');
+  const duration = 500;
+  const start = performance.now();
+  function tick(now) {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    el.textContent = prefix + fmt(from + (newValue - from) * eased);
+    if (t < 1) requestAnimationFrame(tick);
+    else el.textContent = prefix + fmt(newValue);
+  }
+  requestAnimationFrame(tick);
+}
+
+// Table rows fade in the first time a table is populated (page load / tab
+// switch), but NOT on every unchanged 2s refresh — that would turn "lively"
+// into "unreadable" on a dashboard meant to be watched for hours.
+const _tablesEverPopulated = new Set();
+function firstPopulation(tableId, rows) {
+  const isFirst = !_tablesEverPopulated.has(tableId);
+  if (rows.length) _tablesEverPopulated.add(tableId);
+  return isFirst;
 }
 
 const RUNNER_STATE_BADGE = {
@@ -449,11 +693,11 @@ function render(snapshot) {
   const lastTick = runner.last_tick_at ? new Date(runner.last_tick_at).toLocaleTimeString() : 'never';
   document.getElementById('runner-health-line').textContent = `Runner state: ${runner.state} · last tick: ${lastTick}`;
 
-  document.getElementById('pnl-total').textContent = '₹' + fmt(pnl.total_today);
+  animateNumber(document.getElementById('pnl-total'), pnl.total_today, '₹');
   document.getElementById('pnl-total').className = 'value ' + pnlClass(pnl.total_today);
-  document.getElementById('pnl-realized').textContent = '₹' + fmt(pnl.realized_today);
+  animateNumber(document.getElementById('pnl-realized'), pnl.realized_today, '₹');
   document.getElementById('pnl-realized').className = 'value ' + pnlClass(pnl.realized_today);
-  document.getElementById('pnl-unrealized').textContent = '₹' + fmt(pnl.unrealized);
+  animateNumber(document.getElementById('pnl-unrealized'), pnl.unrealized, '₹');
   document.getElementById('pnl-unrealized').className = 'value ' + pnlClass(pnl.unrealized);
   document.getElementById('pnl-open-count').textContent = pnl.open_position_count;
 
@@ -466,10 +710,12 @@ function render(snapshot) {
   }
 
   const openBody = document.querySelector('#open-positions-table tbody');
+  const openFirstTime = firstPopulation('open-positions-table', positions.open);
   openBody.innerHTML = '';
   document.getElementById('open-empty').style.display = positions.open.length ? 'none' : 'block';
   for (const p of positions.open) {
     const tr = document.createElement('tr');
+    if (openFirstTime) tr.classList.add('row-in');
     tr.innerHTML = `<td>${p.strategy_name}</td><td>${p.tradingsymbol}</td><td>${p.direction}</td><td>${p.quantity}</td>
       <td>${fmt(p.entry_price)}</td><td>${fmt(p.last_price)}</td><td>${fmt(p.stop_loss)}</td><td>${fmt(p.target)}</td>
       <td class="${pnlClass(p.unrealized_pnl || 0)}">${p.unrealized_pnl === null ? '—' : fmt(p.unrealized_pnl)}</td>`;
@@ -481,9 +727,12 @@ function render(snapshot) {
   setBadge(adaptiveBadge, adaptive.adaptive_mode ? 'good' : 'muted', adaptive.adaptive_mode ? 'on' : 'off');
 
   const scoresBody = document.querySelector('#adaptive-scores-table tbody');
+  const scoresRows = Object.entries(adaptive.scores);
+  const scoresFirstTime = firstPopulation('adaptive-scores-table', scoresRows);
   scoresBody.innerHTML = '';
-  for (const [name, card] of Object.entries(adaptive.scores)) {
+  for (const [name, card] of scoresRows) {
     const tr = document.createElement('tr');
+    if (scoresFirstTime) tr.classList.add('row-in');
     tr.innerHTML = `<td>${name}</td><td>${name === adaptive.active_strategy ? 'yes' : ''}</td>
       <td>${card.trade_count}</td><td>${card.distinct_trading_days}</td>
       <td>${card.eligible ? 'yes' : 'no'}</td><td>${card.eligible ? fmt(card.score) : '—'}</td>`;
@@ -491,19 +740,23 @@ function render(snapshot) {
   }
 
   const switchesBody = document.querySelector('#adaptive-switches-table tbody');
+  const switchesFirstTime = firstPopulation('adaptive-switches-table', adaptive.recent_switches);
   switchesBody.innerHTML = '';
   document.getElementById('adaptive-switches-empty').style.display = adaptive.recent_switches.length ? 'none' : 'block';
   for (const s of adaptive.recent_switches) {
     const tr = document.createElement('tr');
+    if (switchesFirstTime) tr.classList.add('row-in');
     tr.innerHTML = `<td>${s.created_at}</td><td>${s.message}</td>`;
     switchesBody.appendChild(tr);
   }
 
   const closedBody = document.querySelector('#closed-positions-table tbody');
+  const closedFirstTime = firstPopulation('closed-positions-table', positions.closed);
   closedBody.innerHTML = '';
   document.getElementById('closed-empty').style.display = positions.closed.length ? 'none' : 'block';
   for (const p of positions.closed) {
     const tr = document.createElement('tr');
+    if (closedFirstTime) tr.classList.add('row-in');
     tr.innerHTML = `<td>${p.strategy_name}</td><td>${p.tradingsymbol}</td><td>${p.direction}</td><td>${p.quantity}</td>
       <td>${fmt(p.entry_price)}</td><td>${fmt(p.exit_price)}</td><td>${fmt(p.costs)}</td>
       <td class="${pnlClass(p.net_pnl || 0)}">${fmt(p.net_pnl)}</td>`;
@@ -571,10 +824,12 @@ async function loadWatchlist() {
   const rows = body.watchlist;
 
   const tbody = document.querySelector('#watchlist-table tbody');
+  const firstTime = firstPopulation('watchlist-table', rows);
   tbody.innerHTML = '';
   document.getElementById('watchlist-empty').style.display = rows.length ? 'none' : 'block';
   for (const row of rows) {
     const tr = document.createElement('tr');
+    if (firstTime) tr.classList.add('row-in');
     tr.innerHTML = `<td>${row.tradingsymbol}</td><td>${row.exchange}</td><td>${row.source}</td>
       <td>${row.enabled ? 'yes' : 'no'}</td><td>${row.active ? 'yes' : 'no'}</td>
       <td><button onclick="toggleWatchlistRow(${row.id})">${row.enabled ? 'Disable' : 'Enable'}</button>
@@ -598,10 +853,12 @@ async function loadSelectionStatus() {
     `${body.watchlist_enabled_count} of ${body.watchlist_count} watchlist symbols enabled.`;
 
   const tbody = document.querySelector('#active-instruments-table tbody');
+  const firstTime = firstPopulation('active-instruments-table', body.active);
   tbody.innerHTML = '';
   document.getElementById('active-instruments-empty').style.display = body.active.length ? 'none' : 'block';
   for (const row of body.active) {
     const tr = document.createElement('tr');
+    if (firstTime) tr.classList.add('row-in');
     tr.innerHTML = `<td>${row.tradingsymbol}</td><td>${new Date(row.promoted_at).toLocaleString()}</td>
       <td>${row.promoted_by_strategy}</td><td>${fmt(row.last_avg_volume)}</td><td>${fmt(row.last_atr_pct)}</td>
       <td>${row.has_open_position ? 'yes' : 'no'}</td>`;
