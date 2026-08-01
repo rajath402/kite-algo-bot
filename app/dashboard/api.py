@@ -4,6 +4,7 @@ and its WebSocket push both read from.
 """
 
 import asyncio
+import math
 from datetime import datetime
 from typing import Optional
 
@@ -16,7 +17,8 @@ from app.adaptive.scoring import compute_all_scores
 from app.broker import auth, kite_client
 from app.config import InstrumentMode, TradingMode
 from app.persistence.db import get_runtime_config, get_session
-from app.persistence.models import EventLog, Position, RuntimeConfig
+from app.persistence.models import ActiveInstrument, EventLog, Position, RuntimeConfig, WatchlistInstrument
+from app.selection.default_watchlist import NIFTY50_SYMBOLS
 from app.strategy.registry import AVAILABLE_STRATEGIES
 from paper_trading.simulator import PaperPosition, PaperTradingSimulator
 
@@ -74,6 +76,13 @@ class ConfigUpdate(BaseModel):
     exchange: Optional[str] = None
     lot_size: Optional[int] = None
     bar_timeframe_minutes: Optional[int] = None
+    auto_select_enabled: Optional[bool] = None
+    max_concurrent_instruments: Optional[int] = None
+    screening_interval_seconds: Optional[int] = None
+    watchlist_min_avg_volume: Optional[float] = None
+    watchlist_min_atr_pct: Optional[float] = None
+    watchlist_liquidity_lookback_days: Optional[int] = None
+    watchlist_atr_period: Optional[int] = None
 
 
 @router.post("/api/config")
@@ -94,6 +103,18 @@ def update_config(body: ConfigUpdate) -> RuntimeConfig:
         raise HTTPException(status_code=400, detail="tradingsymbol cannot be blank")
     if body.exchange is not None and not body.exchange.strip():
         raise HTTPException(status_code=400, detail="exchange cannot be blank")
+    if body.max_concurrent_instruments is not None and body.max_concurrent_instruments <= 0:
+        raise HTTPException(status_code=400, detail="max_concurrent_instruments must be positive")
+    if body.screening_interval_seconds is not None and body.screening_interval_seconds <= 0:
+        raise HTTPException(status_code=400, detail="screening_interval_seconds must be positive")
+    if body.watchlist_min_avg_volume is not None and body.watchlist_min_avg_volume < 0:
+        raise HTTPException(status_code=400, detail="watchlist_min_avg_volume cannot be negative")
+    if body.watchlist_min_atr_pct is not None and body.watchlist_min_atr_pct < 0:
+        raise HTTPException(status_code=400, detail="watchlist_min_atr_pct cannot be negative")
+    if body.watchlist_liquidity_lookback_days is not None and body.watchlist_liquidity_lookback_days <= 0:
+        raise HTTPException(status_code=400, detail="watchlist_liquidity_lookback_days must be positive")
+    if body.watchlist_atr_period is not None and body.watchlist_atr_period <= 0:
+        raise HTTPException(status_code=400, detail="watchlist_atr_period must be positive")
 
     with get_session() as session:
         config = get_runtime_config(session)
@@ -223,13 +244,148 @@ def get_adaptive() -> dict:
                     "mean_daily_pnl": card.mean_daily_pnl,
                     "stdev_daily_pnl": card.stdev_daily_pnl,
                     "max_drawdown": card.max_drawdown,
-                    "score": card.score,
+                    "score": card.score if math.isfinite(card.score) else None,
                 }
                 for name, card in scores.items()
             },
             "recent_switches": [
                 {"created_at": event.created_at, "message": event.message} for event in recent_switches
             ],
+        }
+
+
+class WatchlistAdd(BaseModel):
+    tradingsymbol: str
+    exchange: str = "NSE"
+    notes: Optional[str] = None
+
+
+@router.get("/api/watchlist")
+def get_watchlist() -> dict:
+    with get_session() as session:
+        rows = session.exec(select(WatchlistInstrument)).all()
+        active_tokens = {row.instrument_token for row in session.exec(select(ActiveInstrument)).all()}
+        return {
+            "watchlist": [
+                {**row.model_dump(), "active": row.instrument_token in active_tokens}
+                for row in rows
+            ]
+        }
+
+
+@router.post("/api/watchlist")
+def add_watchlist_instrument(body: WatchlistAdd) -> WatchlistInstrument:
+    tradingsymbol = body.tradingsymbol.strip().upper()
+    if not tradingsymbol:
+        raise HTTPException(status_code=400, detail="tradingsymbol cannot be blank")
+    exchange = (body.exchange or "NSE").strip().upper()
+    with get_session() as session:
+        existing = session.exec(
+            select(WatchlistInstrument).where(WatchlistInstrument.tradingsymbol == tradingsymbol)
+        ).first()
+        if existing is not None:
+            raise HTTPException(status_code=400, detail=f"{tradingsymbol} is already on the watchlist")
+        row = WatchlistInstrument(tradingsymbol=tradingsymbol, exchange=exchange, notes=body.notes, source="manual")
+        session.add(row)
+        session.commit()
+        session.refresh(row)
+        return row
+
+
+@router.post("/api/watchlist/{watchlist_id}/toggle")
+def toggle_watchlist_instrument(watchlist_id: int) -> WatchlistInstrument:
+    with get_session() as session:
+        row = session.get(WatchlistInstrument, watchlist_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Watchlist entry not found")
+        row.enabled = not row.enabled
+        session.add(row)
+        session.commit()
+        session.refresh(row)
+        return row
+
+
+@router.delete("/api/watchlist/{watchlist_id}")
+def delete_watchlist_instrument(watchlist_id: int) -> dict:
+    with get_session() as session:
+        row = session.get(WatchlistInstrument, watchlist_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Watchlist entry not found")
+        if row.instrument_token is not None and session.get(ActiveInstrument, row.instrument_token) is not None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{row.tradingsymbol} is currently active — wait for it to be demoted (or disable auto-select) before removing it",
+            )
+        session.delete(row)
+        session.commit()
+        return {"deleted": True}
+
+
+@router.post("/api/watchlist/populate-defaults")
+def populate_default_watchlist() -> dict:
+    """Seeds the watchlist with a convenience Nifty50-style starter list —
+    skips anything already present, so it's safe to click repeatedly."""
+    with get_session() as session:
+        existing = {row.tradingsymbol for row in session.exec(select(WatchlistInstrument)).all()}
+        added = []
+        for symbol in NIFTY50_SYMBOLS:
+            if symbol in existing:
+                continue
+            session.add(WatchlistInstrument(tradingsymbol=symbol, exchange="NSE", source="default_populate"))
+            added.append(symbol)
+        session.commit()
+        return {"added": added, "skipped": len(NIFTY50_SYMBOLS) - len(added)}
+
+
+@router.get("/api/selection/status")
+def get_selection_status() -> dict:
+    with get_session() as session:
+        config = get_runtime_config(session)
+        watchlist_rows = session.exec(select(WatchlistInstrument)).all()
+        enabled_count = sum(1 for row in watchlist_rows if row.enabled)
+        active_rows = session.exec(select(ActiveInstrument)).all()
+
+        active = []
+        for row in active_rows:
+            has_open_position = (
+                session.exec(
+                    select(Position).where(
+                        Position.tradingsymbol == row.tradingsymbol,
+                        Position.exchange == row.exchange,
+                        Position.status == "OPEN",
+                    )
+                ).first()
+                is not None
+            )
+            active.append(
+                {
+                    "tradingsymbol": row.tradingsymbol,
+                    "exchange": row.exchange,
+                    "promoted_at": row.promoted_at,
+                    "promoted_by_strategy": row.promoted_by_strategy,
+                    "last_screened_at": row.last_screened_at,
+                    "last_avg_volume": row.last_avg_volume,
+                    "last_atr_pct": row.last_atr_pct,
+                    "has_open_position": has_open_position,
+                }
+            )
+
+        last_summary = session.exec(
+            select(EventLog)
+            .where(EventLog.event_type == "SELECTION_CYCLE_SUMMARY")
+            .order_by(EventLog.created_at.desc())
+        ).first()
+
+        return {
+            "auto_select_enabled": config.auto_select_enabled,
+            "watchlist_count": len(watchlist_rows),
+            "watchlist_enabled_count": enabled_count,
+            "max_concurrent_instruments": config.max_concurrent_instruments,
+            "available_slots": max(0, config.max_concurrent_instruments - len(active_rows)),
+            "active": active,
+            "last_cycle": (
+                {"created_at": last_summary.created_at, "message": last_summary.message} if last_summary else None
+            ),
         }
 
 

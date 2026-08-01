@@ -41,6 +41,18 @@ def get_kite() -> KiteConnect:
     return _kite
 
 
+def resolve_instrument_token(kite, tradingsymbol: str, exchange: str) -> int:
+    """One lightweight kite.ltp() call rather than downloading the full
+    kite.instruments() dump just to read one instrument_token. Shared by
+    app/runner.py (the configured single instrument) and
+    app/selection/selector.py (resolving a watchlist candidate's token)."""
+    key = f"{exchange}:{tradingsymbol}"
+    quote = kite.ltp(key)
+    if key not in quote:
+        raise RuntimeError(f"Kite returned no data for {key} — check tradingsymbol/exchange in RuntimeConfig")
+    return quote[key]["instrument_token"]
+
+
 def is_authenticated() -> bool:
     try:
         get_kite()

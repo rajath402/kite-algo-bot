@@ -6,8 +6,7 @@ Defaults to **paper trading** (simulated fills, real P&L math, no real orders) u
 
 ## Status
 
-Paper-trading MVP is complete: all 5 strategies (EMA crossover, RSI+VWAP, Supertrend, Bollinger breakout, ORB), the dashboard, the risk gate + circuit breaker, adaptive strategy selection (off by default until real trade history exists), the production runner (daily login automation, startup/periodic broker reconciliation, auto square-off), and an offline backtesting CLI are all built and merged. Going live with real orders is intentionally not yet enabled; that's gated on accumulating real paper-trading days first.
-Paper-trading MVP is complete: all 5 strategies (EMA crossover, RSI+VWAP, Supertrend, Bollinger breakout, ORB), the dashboard, the risk gate + circuit breaker, adaptive strategy selection (off by default until real trade history exists), and the production runner — daily login automation, startup/periodic broker reconciliation, and auto square-off — are all built and merged. Going live with real orders is intentionally not yet enabled; that's gated on accumulating real paper-trading days first.
+Paper-trading MVP is complete: all 5 strategies (EMA crossover, RSI+VWAP, Supertrend, Bollinger breakout, ORB), a tabbed dashboard (Overview, Positions, Watchlist, Strategy & Config, Risk & Safety, Kite Login), the risk gate + portfolio-wide circuit breaker, adaptive strategy selection (off by default until real trade history exists), multi-instrument auto-selection (off by default — see below), the production runner (daily login automation, startup/periodic broker reconciliation, auto square-off), and an offline backtesting CLI are all built and merged. Going live with real orders is intentionally not yet enabled; that's gated on accumulating real paper-trading days first.
 
 ## Setup
 
@@ -29,12 +28,23 @@ playwright install chromium
 uvicorn app.main:app --reload
 ```
 
-Then open `http://127.0.0.1:8000/` in a browser for the dashboard:
+Then open `http://127.0.0.1:8000/` in a browser for the dashboard, organized into tabs — Overview, Positions, Watchlist, Strategy & Config, Risk & Safety, Kite Login:
 
-1. Use the "Kite login" card: click **Get login link**, log in on Kite's site, copy the `request_token` from the redirect URL, paste it in and click **Submit**.
+1. On the **Kite Login** tab: click **Get login link**, log in on Kite's site, copy the `request_token` from the redirect URL, paste it in and click **Submit**.
 2. The access token is encrypted at rest and refreshed daily (automatically, if `KITE_LOGIN_ID`/`KITE_LOGIN_PASSWORD`/`KITE_TOTP_SECRET` are set; otherwise repeat step 1 each trading morning).
 
-Trading mode, instrument/tradingsymbol/exchange/lot size/bar timeframe, active strategy, adaptive mode, and risk limits are all editable from the same dashboard page without restarting the app — except tradingsymbol/exchange/lot size/bar timeframe, which need a restart to take effect since the live market-data subscription is fixed at startup (see the note under the dashboard's Controls card).
+Trading mode, instrument/tradingsymbol/exchange/lot size/bar timeframe, active strategy, adaptive mode, auto-selection settings, and risk limits are all editable from the dashboard without restarting the app — except tradingsymbol/exchange/lot size/bar timeframe, which need a restart to take effect since the live market-data subscription is fixed at startup (see the note on the **Strategy & Config** tab).
+
+### Multi-instrument auto-selection (optional)
+
+By default the bot trades exactly one instrument (the `tradingsymbol`/`exchange` on the **Strategy & Config** tab). Turn on **Auto-selection** from the **Watchlist** tab to instead let the bot manage a small rotating basket of instruments itself:
+
+1. Populate the watchlist — click **Populate Nifty50 defaults** for a starter list, or add symbols yourself. It's always a curated list; the bot never considers a stock outside it.
+2. Flip **Auto-selection** to On and set the concurrency cap (default 4 instruments) and screening interval (default 120s) — both dashboard-editable, no restart needed.
+3. On each screening cycle, the bot pre-filters the watchlist by liquidity (avg daily volume) and volatility (ATR%), then checks all 5 strategies against the survivors — whichever fires first promotes that stock and manages the resulting position, up to the concurrency cap.
+4. The Watchlist tab shows which symbols are currently active, which strategy promoted them, and whether each already holds an open position — a symbol is never dropped from the active set while it's still holding one.
+
+Every existing risk limit (`max_capital_allocated`, `max_capital_per_trade`, `max_concurrent_positions`, `daily_loss_limit`) applies globally across every instrument at once, including the daily-loss circuit breaker, which checks the whole portfolio's P&L rather than any single instrument's.
 
 ### Running tests
 

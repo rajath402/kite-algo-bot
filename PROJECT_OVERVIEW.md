@@ -4,7 +4,7 @@ This file is a single-page reference: what this project is and why it's built th
 
 ## 1. What this is
 
-A standalone Python application that logs into your own Zerodha account via the Kite Connect API, watches the market live, and decides when to buy/sell intraday — entirely with rule-based/indicator strategies, **no LLM calls at runtime**. It supports multiple switchable strategies, a runtime-configurable instrument (stocks/options/futures), starts in paper-trading mode with live P&L, and only places real orders once explicitly switched to live mode.
+A standalone Python application that logs into your own Zerodha account via the Kite Connect API, watches the market live, and decides when to buy/sell intraday — entirely with rule-based/indicator strategies, **no LLM calls at runtime**. It supports multiple switchable strategies, a runtime-configurable instrument (stocks/options/futures), starts in paper-trading mode with live P&L, and only places real orders once explicitly switched to live mode. Optionally (opt-in, off by default) it can instead auto-select and trade a small rotating basket of instruments from a curated watchlist, holding several positions concurrently — see §7.
 
 Because real money and SEBI regulation are eventually involved, the whole project treats safety and staged rollout as first-class: paper mode by default, a risk gate with a daily-loss circuit breaker, idempotent order placement, and — critically — going live is not a flag you flip on day one. It's gated on real paper-trading history.
 
@@ -15,7 +15,9 @@ Because real money and SEBI regulation are eventually involved, the whole projec
 - **5 built-in strategies**, each a pure function of market state → a signal, so they're fully unit-testable without a live connection: EMA Crossover (9/21), RSI+VWAP confirmation, Supertrend, Bollinger Band breakout, and Opening Range Breakout (ORB). None are guaranteed profitable — they're transparent, backtestable starting points.
 - **A position belongs to whichever strategy opened it for its entire life.** Switching the "active" strategy only changes which strategy is consulted for brand-new entries — an open position keeps being managed by whatever opened it.
 - **Adaptive strategy selection is opt-in and ships inert.** It can run every strategy in shadow/paper mode and auto-promote the best-scoring one once a day, but only once a strategy has ≥20 distinct trading days AND ≥50 trades in a rolling 90-day window. With zero real trading days so far, this layer does nothing regardless of whether it's toggled on — that's deliberate.
-- **The Risk Gate is the only path from a signal to an order**, checking in order: circuit-breaker-tripped → reconciliation-halted → position-sizing cap → max-open-positions → total-capital-allocated → rate limiter (SEBI's 10 orders/sec retail ceiling).
+- **Multi-instrument auto-selection is opt-in and mirrors that same pattern** (§7): off by default, a curated watchlist rather than the full NSE universe, and a periodic screen (liquidity + volatility filter, then any of the 5 strategies for an entry signal) rather than one-shot configuration.
+- **The Risk Gate is the only path from a signal to an order**, checking in order: circuit-breaker-tripped → reconciliation-halted → position-sizing cap → max-open-positions → total-capital-allocated → rate limiter (SEBI's 10 orders/sec retail ceiling). Exactly one `RiskGate` (and its rate limiter) is shared across every concurrently-traded instrument, never one per instrument — otherwise N instruments could each independently burst 10 orders/sec, blowing past the SEBI ceiling in aggregate.
+- **The daily-loss circuit breaker is portfolio-wide, not per-instrument.** It aggregates every open position's P&L across the whole account (marking each to its own latest known price) before deciding whether to trip, and squares off every open position across every instrument at once when it does — a single instrument's loss can't hide inside an otherwise-healthy portfolio, and a trip can't leave other instruments' positions open.
 - **Order placement is idempotent** — a PENDING intent row (UUID, also sent as Kite's order `tag`) is written before any real order call, so an ambiguous failure is resolved by querying the broker for that tag rather than ever blind-retrying.
 - **The broker is ground truth, never the local database.** On startup and periodically while running, local state is reconciled against `kite.positions()`/`kite.orders()`; any disagreement halts new entries and alerts, fail-safe rather than fail-open.
 
@@ -24,26 +26,43 @@ Because real money and SEBI regulation are eventually involved, the whole projec
 ```
 app/
 ├── main.py              FastAPI app + lifespan (starts the scheduler(s) and the production runner)
-├── runner.py             Production wiring: builds the MarketDataIngestor + TradingEngine pair,
-│                         feeds live ticks in, survives crashes (connectivity vs internal failure
-│                         classification), runs periodic broker reconciliation
+├── runner.py             Production wiring: builds an EnginePool (one TradingEngine per instrument,
+│                         sharing one MarketDataIngestor and one RiskGate) from RuntimeConfig, feeds
+│                         live ticks in, survives crashes (connectivity vs internal failure
+│                         classification), runs periodic broker reconciliation + instrument selection
 ├── engine.py             TradingEngine — ties ingestion, strategies, Risk Gate, and Order Executor
-│                         together for one instrument, one bar-close decision pass at a time
+│                         together for one instrument, one bar-close decision pass at a time. Only
+│                         the active strategy opens new entries UNLESS auto-selection (§7) is on, in
+│                         which case any of its strategies may open one
 ├── config.py             Deploy-time settings (.env) — API keys, DB path, seed values
-├── broker/               kite_client.py (shared KiteConnect client), auth.py (manual + the daily-
-│                         login contract), headless_login.py (Playwright + pyotp automation)
-├── ingestion/            candles.py (tick → OHLCV aggregation), ticker.py (KiteTicker wrapper)
-├── strategy/             base.py (Strategy interface), the 5 strategies, indicators.py, registry.py
+├── broker/               kite_client.py (shared KiteConnect client + resolve_instrument_token),
+│                         auth.py (manual + the daily-login contract), headless_login.py (Playwright
+│                         + pyotp automation)
+├── ingestion/            candles.py (tick → OHLCV aggregation), ticker.py (KiteTicker wrapper, with
+│                         dynamic subscribe()/unsubscribe() for a changing instrument set),
+│                         kite_history.py (shared kite.historical_data() fetching)
+├── strategy/             base.py (Strategy interface), the 5 strategies, indicators.py, registry.py,
+│                         evaluate.py (shared indicator→snapshot→signal evaluation, reused by both
+│                         the live engine and the selection screener's candidate probe)
 ├── execution/            risk_manager.py (Risk Gate), order_executor.py (idempotent order writer),
-│                         reconciliation.py (broker-vs-local mismatch detection + halt)
+│                         reconciliation.py (broker-vs-local mismatch detection + halt),
+│                         circuit_breaker.py (portfolio-wide daily-loss check + square-off)
 ├── adaptive/             shadow.py, scoring.py, selector.py, scheduler.py — the opt-in auto-
 │                         strategy-selection layer
+├── selection/            screener.py (liquidity/volatility filter), selector.py (evaluate_watchlist
+│                         — screens candidates, decides promote/demote), default_watchlist.py
+│                         (Nifty50-style convenience seed) — the opt-in auto-instrument-selection
+│                         layer (§7), a sibling of adaptive/ but for "which stock" rather than
+│                         "which strategy"
 ├── scheduling/           scheduler.py (daily login + auto-square-off cron jobs), squareoff.py
 ├── alerts/telegram.py    One-way Telegram notifications (trade entries/exits, circuit breaker,
 │                         auth/reconciliation failures) — never raises, alerting is a side channel
-├── persistence/          models.py (SQLModel tables), db.py (SQLite/WAL engine + seeding)
-└── dashboard/            api.py (REST + WebSocket), templates/dashboard.html (the whole UI —
-                          server-rendered, vanilla JS, no separate frontend build)
+├── persistence/          models.py (SQLModel tables, including WatchlistInstrument/ActiveInstrument
+│                         for auto-selection), db.py (SQLite/WAL engine + seeding)
+└── dashboard/            api.py (REST + WebSocket, including /api/watchlist* + /api/selection/status),
+                          templates/dashboard.html (tabbed UI — Overview/Positions/Watchlist/
+                          Strategy & Config/Risk & Safety/Kite Login — server-rendered, vanilla JS,
+                          no separate frontend build)
 paper_trading/            simulator.py, cost_model.py — realistic simulated fills and charges
 tests/                    pytest suite, one file per module, SDK boundary mocked (below)
 ```
@@ -56,6 +75,7 @@ tests/                    pytest suite, one file per module, SDK boundary mocked
 | 1–2 | Market data ingestion, all 5 strategies, Risk Gate, Order Executor, dashboard, cost model, Telegram alerts | ✅ Done |
 | 3 | Adaptive strategy selection (shadow mode, scoring, daily selector) — ships inert until real trade history exists | ✅ Done |
 | 7 | Production runner (the piece that actually starts the engine/ticker), daily headless login, startup + periodic broker reconciliation, auto square-off | ✅ Done |
+| — | Multi-instrument auto-selection: curated watchlist, liquidity/volatility screening, concurrent positions via a shared-RiskGate EnginePool, portfolio-wide circuit breaker (see §7) | ✅ Done |
 | 4 | Go live with a small capital cap | ⏳ Not started — see §5 below |
 
 Nothing has been deployed anywhere yet — everything so far has been built and tested against a mocked Kite Connect SDK. The bot has **zero real trading days** of history.
@@ -92,7 +112,7 @@ Every test in `tests/` runs with **zero live network access and zero real Kite a
   ```bash
   pytest
   ```
-  As of this writing: 169 tests, all passing.
+  As of this writing: 240 tests, all passing — including dedicated coverage for the multi-instrument work (§7): the shared-rate-limiter regression, the portfolio-wide circuit breaker aggregating across instruments, watchlist screener/selector logic, dynamic ticker subscribe/unsubscribe, and the watchlist dashboard endpoints.
 
 ## 6. Go-live plan
 
@@ -111,6 +131,23 @@ Every test in `tests/` runs with **zero live network access and zero real Kite a
    - Since Aug 1 2025, retail algo trading under this rate for your own account (or spouse/dependent children/parents) doesn't require formal algo-provider registration — but you cannot trade on behalf of anyone else.
 5. **Flip `trading_mode` to `live` from the dashboard with a small, explicit capital cap** (`max_capital_allocated`/`max_capital_per_trade` set conservatively) — not a full-size allocation on day one.
 6. **Keep paper mode's shadow comparison running.** The adaptive layer's shadow-tracking mechanism already runs non-active strategies in parallel; the same idea applies at the account level — watch live fills against what paper mode would have done, for a while, before scaling capital up.
-7. **Only after that**, consider raising capital limits, enabling adaptive mode (once strategies are individually eligible), or adding more instruments.
+7. **Only after that**, consider raising capital limits, enabling adaptive mode (once strategies are individually eligible), or enabling multi-instrument auto-selection (§7) — ideally only after you've already trusted the bot running one instrument live for a while.
 
 Nothing in the codebase auto-advances through these steps — every one of them is a manual decision made from the dashboard or `.env`, by design.
+
+## 7. Multi-instrument auto-selection
+
+Opt-in (`RuntimeConfig.auto_select_enabled`, off by default) and built as a sibling to the adaptive strategy-selection layer (§1) — same philosophy (ships inert, promotes only on real signal, fully dashboard-configurable), applied to *which instrument(s)* to trade instead of *which strategy*.
+
+**How it works:**
+- You curate a **watchlist** (`WatchlistInstrument` table) from the dashboard's Watchlist tab — add symbols manually, or one-click-populate a Nifty50-style starter list (`app/selection/default_watchlist.py`, a convenience seed, not a maintained index feed). The bot never considers a stock outside this list.
+- On a periodic cycle (`screening_interval_seconds`, default 120s, dashboard-editable with no restart) `app/selection/selector.py::evaluate_watchlist()` runs:
+  1. **Demotion pass** — any currently-active instrument with no open position is re-screened; if it now fails the liquidity/volatility filter, it's demoted. An instrument with an open position is structurally excluded from this check — it can never be demoted while still holding one.
+  2. **Promotion pass** — for each enabled, not-yet-active watchlist symbol: resolve its instrument token (cached after the first lookup), run the liquidity (avg daily volume) + volatility (ATR%) filter (`app/selection/screener.py`, pure functions, no DB/Kite), and if it passes, check all 5 strategies for an entry signal using the same evaluation path (`app/strategy/evaluate.py`) the live engine itself uses — so the screening probe can never drift from real bar-close behavior. Whichever strategy fires first promotes the instrument and owns the resulting position.
+  3. Promotions are capped at `max_concurrent_instruments` (default 4), first-come-first-served over watchlist order — there's no ranking/eviction of an already-active-but-flat instrument to make room for a "better" new signal yet (a natural extension of the adaptive layer's `ScoreCard` pattern, deliberately deferred).
+- Promoted/demoted instruments are tracked in `ActiveInstrument`, and `app/runner.py`'s `EnginePool` applies the decision: builds/tears down a `TradingEngine` per instrument, subscribes/unsubscribes it on the one shared `MarketDataIngestor` (`app/ingestion/ticker.py`'s `subscribe()`/`unsubscribe()`), and — since a promotion already has fresh historical candles in hand — runs one `on_bar_close()` immediately rather than waiting for the next live tick.
+- **Restart recovery is broker-anchored, not DB-anchored:** on startup, the pool seeds itself from `ActiveInstrument` **union** any instrument with an `OPEN` `Position` row — an open position (which reconciliation keeps honest against the broker) can never be silently dropped just because its `ActiveInstrument` breadcrumb is missing.
+- **One `RiskGate` (and its SEBI-rate-limit token bucket) is shared across every engine in the pool**, not one per instrument — this was a genuine bug caught and fixed while building this: naively giving each per-instrument `TradingEngine` its own default `RiskGate` would let N instruments each burst 10 orders/sec independently, blowing past the retail ceiling in aggregate.
+- **The daily-loss circuit breaker (`app/execution/circuit_breaker.py`) is portfolio-wide**, not per-engine — another real gap this closed: the original single-instrument design only ever looked at one instrument's unrealized P&L, so two positions each losing less than the daily limit individually — but more than it combined — would never have tripped it. It now marks every open position (any instrument) to its own latest known price, sums realized + unrealized across the whole account, and on trip squares off everything at once.
+
+**Explicitly out of scope (v1):** `backtesting/` has no multi-instrument replay/selection support — it still replays one strategy against one symbol at a time. Extending it to backtest the watchlist-screening behavior itself is future work, not part of this feature.

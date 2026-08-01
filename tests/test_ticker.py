@@ -36,8 +36,10 @@ class FakeKiteTicker:
         self.api_key = api_key
         self.access_token = access_token
         self.subscribed = None
+        self.unsubscribed = None
         self.mode_set = None
         self.closed = False
+        self.subscribe_calls = 0
 
     def connect(self, threaded=True):
         pass  # test drives callbacks manually instead of opening a real socket
@@ -47,6 +49,10 @@ class FakeKiteTicker:
 
     def subscribe(self, tokens):
         self.subscribed = tokens
+        self.subscribe_calls += 1
+
+    def unsubscribe(self, tokens):
+        self.unsubscribed = tokens
 
     def set_mode(self, mode, tokens):
         self.mode_set = (mode, tokens)
@@ -129,6 +135,92 @@ async def test_reconnect_clears_feed_down_event():
     ingestor.ticker.on_connect(ingestor.ticker, {})  # reconnect
     await asyncio.sleep(0)
     assert ingestor.feed_down_event.is_set() is False
+
+
+@pytest.mark.asyncio
+async def test_subscribe_before_connect_only_updates_token_list():
+    ingestor = MarketDataIngestor(
+        api_key="key",
+        access_token="token",
+        instrument_tokens=[111],
+        ticker_cls=FakeKiteTicker,
+    )
+    ingestor.subscribe([222])
+
+    assert ingestor.instrument_tokens == [111, 222]
+    assert ingestor.ticker.subscribed is None  # not connected yet — nothing pushed to the live socket
+
+
+@pytest.mark.asyncio
+async def test_subscribe_after_connect_pushes_new_tokens_to_the_live_socket():
+    ingestor = MarketDataIngestor(
+        api_key="key",
+        access_token="token",
+        instrument_tokens=[111],
+        ticker_cls=FakeKiteTicker,
+    )
+    await ingestor.start()
+    ingestor.ticker.on_connect(ingestor.ticker, {})
+
+    ingestor.subscribe([222])
+
+    assert ingestor.instrument_tokens == [111, 222]
+    assert ingestor.ticker.subscribed == [222]  # only the NEW token, not a re-subscribe of everything
+    assert ingestor.ticker.mode_set == ("full", [222])
+
+
+@pytest.mark.asyncio
+async def test_subscribe_ignores_a_token_already_tracked():
+    ingestor = MarketDataIngestor(
+        api_key="key",
+        access_token="token",
+        instrument_tokens=[111],
+        ticker_cls=FakeKiteTicker,
+    )
+    await ingestor.start()
+    ingestor.ticker.on_connect(ingestor.ticker, {})  # sets subscribed = [111] at connect time
+
+    ingestor.subscribe([111])  # already tracked — no-op, must not re-push
+
+    assert ingestor.instrument_tokens == [111]
+    assert ingestor.ticker.subscribe_calls == 1  # only the initial connect's call, no re-push
+
+
+@pytest.mark.asyncio
+async def test_unsubscribe_after_connect_drops_the_token_and_calls_the_live_socket():
+    ingestor = MarketDataIngestor(
+        api_key="key",
+        access_token="token",
+        instrument_tokens=[111, 222],
+        ticker_cls=FakeKiteTicker,
+    )
+    await ingestor.start()
+    ingestor.ticker.on_connect(ingestor.ticker, {})
+
+    ingestor.unsubscribe([222])
+
+    assert ingestor.instrument_tokens == [111]
+    assert ingestor.ticker.unsubscribed == [222]
+
+
+@pytest.mark.asyncio
+async def test_reconnect_resubscribes_the_current_post_mutation_token_list():
+    ingestor = MarketDataIngestor(
+        api_key="key",
+        access_token="token",
+        instrument_tokens=[111],
+        ticker_cls=FakeKiteTicker,
+    )
+    await ingestor.start()
+    ingestor.ticker.on_connect(ingestor.ticker, {})  # first connect
+
+    ingestor.subscribe([222])
+    ingestor.unsubscribe([111])
+
+    ingestor.ticker.on_connect(ingestor.ticker, {})  # reconnect — should resubscribe the CURRENT set, not the original
+
+    assert ingestor.ticker.subscribed == [222]
+    assert ingestor.ticker.mode_set == ("full", [222])
 
 
 def test_stop_closes_the_ticker():

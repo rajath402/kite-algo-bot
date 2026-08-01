@@ -1,6 +1,7 @@
-"""The production wiring: builds a MarketDataIngestor + TradingEngine pair
-from RuntimeConfig, feeds live ticks into the engine, runs startup and
-periodic broker reconciliation, and survives crashes.
+"""The production wiring: builds an EnginePool (one TradingEngine per
+instrument, sharing one MarketDataIngestor and one RiskGate) from
+RuntimeConfig, feeds live ticks into it, runs startup and periodic broker
+reconciliation plus periodic instrument selection, and survives crashes.
 
 Per the plan: TradingEngine/MarketDataIngestor were previously only ever
 constructed in tests. run_forever() is the ONE place, wired into
@@ -11,15 +12,24 @@ and hands control to run_supervised(), which repeatedly calls
 _pipeline_cycle() — wait for auth, build the pipeline, run it until either a
 fresh login arrives (normal return -> rebuild) or an exception propagates
 (classified as connectivity vs internal, see classify_error()).
+
+Legacy single-instrument mode (RuntimeConfig.auto_select_enabled=False, the
+default) builds a pool of exactly one engine from config.tradingsymbol —
+byte-identical to the bot's original behavior. Auto-select mode
+(app/selection/) instead seeds the pool from ActiveInstrument rows and lets
+_periodic_selection_poll() add/remove engines while running.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
+
+from app.broker.kite_client import resolve_instrument_token  # re-exported for existing callers/tests
 
 logger = logging.getLogger(__name__)
 
@@ -27,15 +37,6 @@ AUTH_POLL_SECONDS = 30.0
 RECONCILIATION_POLL_SECONDS = 5.0
 INTERNAL_FAILURE_LIMIT = 3
 MAX_BACKOFF_SECONDS = 60
-
-_TIMEFRAME_TO_INTERVAL = {
-    timedelta(minutes=1): "minute",
-    timedelta(minutes=3): "3minute",
-    timedelta(minutes=5): "5minute",
-    timedelta(minutes=15): "15minute",
-    timedelta(minutes=30): "30minute",
-    timedelta(minutes=60): "60minute",
-}
 
 
 class ConnectivityError(RuntimeError):
@@ -57,6 +58,35 @@ RUNNER_HEALTH = RunnerHealth()
 _loop: Optional[asyncio.AbstractEventLoop] = None
 _auth_refreshed_event: Optional[asyncio.Event] = None
 _last_mismatch_signature: Optional[tuple] = None
+_last_selection_run_monotonic: Optional[float] = None
+
+
+class EnginePool:
+    """Pure wiring glue: one shared MarketDataIngestor, one shared RiskGate
+    (so SEBI's 10-orders/sec ceiling is enforced across every instrument
+    combined, not reset per-engine — each TradingEngine defaults to its own
+    RiskGate if none is given, which would be wrong here), and one
+    TradingEngine per instrument_token."""
+
+    def __init__(self, ingestor, risk_gate):
+        self.ingestor = ingestor
+        self.risk_gate = risk_gate
+        self.engines: dict[int, object] = {}
+
+    def add_engine(self, engine) -> None:
+        self.engines[engine.instrument_token] = engine
+        self.ingestor.subscribe([engine.instrument_token])
+
+    def remove_engine(self, instrument_token: int) -> None:
+        self.engines.pop(instrument_token, None)
+        self.ingestor.unsubscribe([instrument_token])
+
+    def dispatch(self, tick) -> None:
+        engine = self.engines.get(tick.instrument_token)
+        if engine is None:
+            logger.debug("Ignoring tick for unknown instrument_token %s", tick.instrument_token)
+            return
+        engine.on_tick(tick)
 
 
 def health() -> dict:
@@ -77,16 +107,6 @@ def notify_auth_refreshed() -> None:
         _loop.call_soon_threadsafe(_auth_refreshed_event.set)
 
 
-def resolve_instrument_token(kite, tradingsymbol: str, exchange: str) -> int:
-    """One lightweight kite.ltp() call rather than downloading the full
-    kite.instruments() dump just to read one instrument_token."""
-    key = f"{exchange}:{tradingsymbol}"
-    quote = kite.ltp(key)
-    if key not in quote:
-        raise RuntimeError(f"Kite returned no data for {key} — check tradingsymbol/exchange in RuntimeConfig")
-    return quote[key]["instrument_token"]
-
-
 def classify_error(exc: BaseException) -> str:
     return "connectivity" if isinstance(exc, ConnectivityError) else "internal"
 
@@ -97,21 +117,19 @@ def _refill_history(engine, kite) -> None:
     computed off only the first few live bars after a cold start or
     reconnect. Wired as both MarketDataIngestor's on_reconnect_callback and
     an explicit cold-start call in _build_pipeline()."""
-    from app.ingestion.candles import candles_from_kite_rows
+    from app.ingestion.kite_history import fetch_candles
 
-    interval = _TIMEFRAME_TO_INTERVAL.get(engine.timeframe)
-    if interval is None:
-        logger.warning("No historical-data interval for timeframe %s — skipping history refill", engine.timeframe)
-        return
     try:
-        now = datetime.utcnow()
-        from_dt = now.replace(hour=3, minute=45, second=0, microsecond=0)  # 09:15 IST == 03:45 UTC
-        rows = kite.historical_data(engine.instrument_token, from_dt, now, interval)
-        candles = candles_from_kite_rows(rows, engine.instrument_token, engine.timeframe)
+        candles = fetch_candles(kite, engine.instrument_token, engine.timeframe)
         engine.candle_store.seed_history(engine.instrument_token, engine.timeframe, candles)
         logger.info("Refilled %d historical candles for %s", len(candles), engine.tradingsymbol)
     except Exception:
         logger.exception("History refill failed — continuing with live-only data")
+
+
+def _refill_pool(pool, kite) -> None:
+    for engine in pool.engines.values():
+        _refill_history(engine, kite)
 
 
 async def _wait_for_auth(is_authenticated, event: asyncio.Event, poll_seconds: float = AUTH_POLL_SECONDS) -> None:
@@ -162,53 +180,169 @@ def _periodic_reconciliation_poll() -> None:
             alert_reconciliation_mismatch(result.mismatches, urgent=False)
 
 
-async def _build_pipeline(ticker_cls=None):
+def _periodic_selection_poll(pool) -> None:
+    """No-op unless auto_select_enabled, and even then only actually
+    re-screens once config.screening_interval_seconds has elapsed since the
+    last run — called every RECONCILIATION_POLL_SECONDS tick from
+    _run_pipeline, same as the reconciliation poll, but with its own slower
+    internal cadence read fresh from the DB each time so a dashboard change
+    takes effect on the very next check, no restart needed."""
+    global _last_selection_run_monotonic
+    from app.broker.kite_client import get_kite
+    from app.persistence.db import get_runtime_config, get_session
+    from app.selection.selector import evaluate_watchlist
+
+    with get_session() as session:
+        config = get_runtime_config(session)
+        if not config.auto_select_enabled:
+            return
+
+        now = time.monotonic()
+        if (
+            _last_selection_run_monotonic is not None
+            and now - _last_selection_run_monotonic < config.screening_interval_seconds
+        ):
+            return
+        _last_selection_run_monotonic = now
+
+        try:
+            kite = get_kite()
+        except Exception:
+            logger.exception("Selection poll: could not get a Kite client")
+            return
+
+        active_tokens = set(pool.engines.keys())
+        try:
+            decision = evaluate_watchlist(session, kite, config, active_tokens)
+        except Exception:
+            logger.exception("Selection poll failed")
+            return
+
+        lot_size = config.lot_size
+        bar_timeframe_minutes = config.bar_timeframe_minutes
+
+    _apply_selection_decision(pool, decision, lot_size, bar_timeframe_minutes)
+
+
+def _apply_selection_decision(pool, decision, lot_size: int, bar_timeframe_minutes: int) -> None:
+    from app.engine import TradingEngine
+    from app.strategy.registry import build_default_strategies
+
+    for token in decision.demote:
+        if token in pool.engines:
+            pool.remove_engine(token)
+            logger.info("Selection: demoted instrument_token %s", token)
+
+    for candidate in decision.promote:
+        engine = TradingEngine(
+            instrument_token=candidate.instrument_token,
+            tradingsymbol=candidate.tradingsymbol,
+            exchange=candidate.exchange,
+            timeframe=timedelta(minutes=bar_timeframe_minutes),
+            strategies=build_default_strategies(),
+            lot_size=lot_size,
+            risk_gate=pool.risk_gate,
+        )
+        engine.candle_store.seed_history(candidate.instrument_token, engine.timeframe, candidate.candles)
+        pool.add_engine(engine)
+        logger.info("Selection: promoted %s (strategy=%s)", candidate.tradingsymbol, candidate.strategy_name)
+        # Act on the just-fired signal immediately rather than waiting for
+        # the next live tick, which could be a full bar-timeframe away.
+        engine.on_bar_close()
+
+
+async def _build_pipeline(ticker_cls=None) -> EnginePool:
+    from sqlmodel import select
+
     from app.broker.auth import load_access_token
     from app.broker.kite_client import get_kite
     from app.config import settings
     from app.engine import TradingEngine
     from app.execution.reconciliation import run_startup_reconciliation
+    from app.execution.risk_manager import RiskGate
     from app.ingestion.ticker import MarketDataIngestor
     from app.persistence.db import get_runtime_config, get_session
+    from app.persistence.models import ActiveInstrument, Position
     from app.strategy.registry import build_default_strategies
 
     kite = get_kite()
+    risk_gate = RiskGate()  # ONE shared instance across every engine in the pool — see EnginePool's docstring
+
     with get_session() as session:
         config = get_runtime_config(session)
         run_startup_reconciliation(session, config)
-        instrument_token = resolve_instrument_token(kite, config.tradingsymbol, config.exchange)
-        engine = TradingEngine(
-            instrument_token=instrument_token,
-            tradingsymbol=config.tradingsymbol,
-            exchange=config.exchange,
-            timeframe=timedelta(minutes=config.bar_timeframe_minutes),
-            strategies=build_default_strategies(),
-            lot_size=config.lot_size,
-        )
+        timeframe = timedelta(minutes=config.bar_timeframe_minutes)
+
+        seed_specs: list[tuple[int, str, str]] = []
+        if config.auto_select_enabled:
+            # Restart recovery: never trust ActiveInstrument alone — union
+            # with any token that has an OPEN Position, since Position
+            # (reconciled against the broker) is ground truth.
+            active_by_token: dict[int, tuple[str, str]] = {
+                row.instrument_token: (row.tradingsymbol, row.exchange)
+                for row in session.exec(select(ActiveInstrument)).all()
+            }
+            open_positions = session.exec(select(Position).where(Position.status == "OPEN")).all()
+            for position in open_positions:
+                token = resolve_instrument_token(kite, position.tradingsymbol, position.exchange)
+                if token not in active_by_token:
+                    active_by_token[token] = (position.tradingsymbol, position.exchange)
+                    session.add(
+                        ActiveInstrument(
+                            instrument_token=token,
+                            tradingsymbol=position.tradingsymbol,
+                            exchange=position.exchange,
+                            promoted_by_strategy=position.strategy_name,
+                        )
+                    )
+            session.commit()
+            seed_specs = [(token, symbol, exchange) for token, (symbol, exchange) in active_by_token.items()]
+        else:
+            token = resolve_instrument_token(kite, config.tradingsymbol, config.exchange)
+            seed_specs.append((token, config.tradingsymbol, config.exchange))
+
+        engines = {}
+        for token, symbol, exchange in seed_specs:
+            engines[token] = TradingEngine(
+                instrument_token=token,
+                tradingsymbol=symbol,
+                exchange=exchange,
+                timeframe=timeframe,
+                strategies=build_default_strategies(),
+                lot_size=config.lot_size,
+                risk_gate=risk_gate,
+            )
+
+    pool = None  # closed over by the lambda below; assigned before it can ever actually be invoked
 
     ingestor_kwargs = dict(
         api_key=settings.kite_api_key,
         access_token=load_access_token(),
-        instrument_tokens=[instrument_token],
-        on_reconnect_callback=lambda: _refill_history(engine, kite),
+        instrument_tokens=list(engines.keys()),
+        on_reconnect_callback=lambda: _refill_pool(pool, kite),
     )
     if ticker_cls is not None:
         ingestor_kwargs["ticker_cls"] = ticker_cls
     ingestor = MarketDataIngestor(**ingestor_kwargs)
+
+    pool = EnginePool(ingestor, risk_gate)
+    pool.engines = engines
+
     await ingestor.start()
-    _refill_history(engine, kite)  # cold-start refill — the ticker's own callback contract is reconnect-only
+    _refill_pool(pool, kite)  # cold-start refill — the ticker's own callback contract is reconnect-only
 
     RUNNER_HEALTH.state = "running"
     RUNNER_HEALTH.connected = True
-    return engine, ingestor
+    return pool
 
 
-async def _run_pipeline(engine, ingestor) -> None:
+async def _run_pipeline(pool: EnginePool) -> None:
     """Consumes ticks until either a fresh login arrives (returns normally,
     signalling the caller to rebuild) or a connectivity/internal failure is
-    raised. Also runs the ~5s reconciliation backstop poll on the same
-    loop iteration — one task covers all of it, matching this deployment's
-    single/dual-instrument scope."""
+    raised. Also runs the ~5s reconciliation backstop poll and the
+    auto-select instrument screening poll on the same loop iteration — one
+    task covers all of it, matching this deployment's small-instrument-count
+    scope."""
     loop = asyncio.get_running_loop()
     last_poll = loop.time()
 
@@ -216,34 +350,35 @@ async def _run_pipeline(engine, ingestor) -> None:
         if _auth_refreshed_event.is_set():
             _auth_refreshed_event.clear()
             return
-        if ingestor.feed_down_event.is_set():
+        if pool.ingestor.feed_down_event.is_set():
             raise ConnectivityError("KiteTicker feed is down — gave up reconnecting")
 
         try:
-            tick = await asyncio.wait_for(ingestor.queue.get(), timeout=1.0)
+            tick = await asyncio.wait_for(pool.ingestor.queue.get(), timeout=1.0)
         except asyncio.TimeoutError:
             tick = None
 
         if tick is not None:
             RUNNER_HEALTH.last_tick_at = datetime.utcnow()
             RUNNER_HEALTH.connected = True
-            engine.on_tick(tick)
+            pool.dispatch(tick)
 
         now = loop.time()
         if now - last_poll >= RECONCILIATION_POLL_SECONDS:
             last_poll = now
             _periodic_reconciliation_poll()
+            _periodic_selection_poll(pool)
 
 
 async def _pipeline_cycle(build_pipeline=_build_pipeline, run_pipeline=_run_pipeline) -> None:
     from app.broker.kite_client import is_authenticated
 
     await _wait_for_auth(is_authenticated, _auth_refreshed_event)
-    engine, ingestor = await build_pipeline()
+    pool = await build_pipeline()
     try:
-        await run_pipeline(engine, ingestor)
+        await run_pipeline(pool)
     finally:
-        ingestor.stop()
+        pool.ingestor.stop()
         RUNNER_HEALTH.connected = False
 
 

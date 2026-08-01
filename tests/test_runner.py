@@ -301,10 +301,11 @@ async def test_build_and_run_pipeline_feeds_ticks_into_engine_and_creates_positi
     kite_client.reset_client()
 
     try:
-        engine, ingestor = await runner_module._build_pipeline(ticker_cls=FakeKiteTicker)
+        pool = await runner_module._build_pipeline(ticker_cls=FakeKiteTicker)
+        ingestor = pool.ingestor
         ingestor.ticker.on_connect(ingestor.ticker, {})
 
-        run_task = asyncio.create_task(runner_module._run_pipeline(engine, ingestor))
+        run_task = asyncio.create_task(runner_module._run_pipeline(pool))
 
         closes = [100, 100, 100, 100, 100, 101, 103, 106, 110, 115, 120, 118, 112, 104, 96, 90, 90]
         base_time = datetime(2026, 7, 31, 9, 15)
@@ -323,11 +324,12 @@ async def test_build_and_run_pipeline_feeds_ticks_into_engine_and_creates_positi
     finally:
         kite_patch.stop()
 
-    # proves ticks actually flow ingestor -> engine.on_tick() -> bar-close
-    # processing end to end; a specific strategy firing a trade signal is
-    # exercised separately in tests/test_engine.py and isn't this test's job
+    # proves ticks actually flow ingestor -> pool.dispatch() -> engine.on_tick()
+    # -> bar-close processing end to end; a specific strategy firing a trade
+    # signal is exercised separately in tests/test_engine.py and isn't this test's job
     assert runner_module.RUNNER_HEALTH.last_tick_at is not None
     assert runner_module.RUNNER_HEALTH.connected is True
+    engine = pool.engines[111]
     history = engine.candle_store.history(111, timedelta(minutes=1))
     assert len(history) >= len(closes) - 1  # every tick but the last closes a fresh 1-minute bar
 

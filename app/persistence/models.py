@@ -52,6 +52,19 @@ class RuntimeConfig(SQLModel, table=True):
     # subscription and TradingEngine are both fixed at process startup.
     bar_timeframe_minutes: int = Field(default=5)
 
+    # Auto-selection: when enabled, the bot ignores tradingsymbol/exchange
+    # above and instead screens WatchlistInstrument rows, holding positions in
+    # up to max_concurrent_instruments of them at once (see app/selection/).
+    # Off by default — legacy single-instrument behavior is unchanged unless
+    # explicitly opted into from the dashboard.
+    auto_select_enabled: bool = Field(default=False)
+    max_concurrent_instruments: int = Field(default=4)
+    screening_interval_seconds: int = Field(default=120)
+    watchlist_min_avg_volume: float = Field(default=500_000)
+    watchlist_min_atr_pct: float = Field(default=1.0)
+    watchlist_liquidity_lookback_days: int = Field(default=20)
+    watchlist_atr_period: int = Field(default=14)
+
     updated_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -160,6 +173,40 @@ class ShadowPosition(SQLModel, table=True):
     gross_pnl: Optional[float] = Field(default=None)
     costs: Optional[float] = Field(default=None)
     net_pnl: Optional[float] = Field(default=None)
+
+
+class WatchlistInstrument(SQLModel, table=True):
+    """A candidate the auto-selection layer (app/selection/) is allowed to
+    consider promoting into an actively-traded instrument. Purely a curated
+    list the user manages from the dashboard — never the full NSE universe.
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    tradingsymbol: str = Field(index=True, unique=True)
+    exchange: str = Field(default="NSE")
+    instrument_token: Optional[int] = Field(default=None)  # resolved lazily on first screen, then cached
+    enabled: bool = Field(default=True)
+    added_at: datetime = Field(default_factory=datetime.utcnow)
+    source: str = Field(default="manual")  # "manual" | "default_populate" — display only
+    notes: Optional[str] = Field(default=None)
+
+
+class ActiveInstrument(SQLModel, table=True):
+    """Durable breadcrumb of the currently-promoted instrument set, so a
+    process restart can rebuild the engine pool without waiting a full
+    screening cycle. NEVER trusted alone on restart — always unioned with
+    any instrument_token that has an OPEN Position (see app/runner.py),
+    since Position (reconciled against the broker) is ground truth.
+    """
+
+    instrument_token: int = Field(primary_key=True)
+    tradingsymbol: str
+    exchange: str
+    promoted_at: datetime = Field(default_factory=datetime.utcnow)
+    promoted_by_strategy: str
+    last_screened_at: Optional[datetime] = Field(default=None)
+    last_avg_volume: Optional[float] = Field(default=None)
+    last_atr_pct: Optional[float] = Field(default=None)
 
 
 class EventLog(SQLModel, table=True):

@@ -3,40 +3,46 @@ together for ONE instrument. Each closed candle triggers one decision pass.
 
 Position ownership rule (per the plan): every strategy with an open
 position gets consulted every bar (to decide whether to exit) regardless of
-which strategy is currently "active." Only the currently-active strategy is
-ever asked about a brand-new entry. This is what lets the user switch
-strategies at any time without abandoning — or force-flattening — whatever
-is already open.
+which strategy is currently "active." When RuntimeConfig.auto_select_enabled
+is False (the default, legacy single-instrument mode), only the
+currently-active strategy is ever asked about a brand-new entry — this is
+what lets the user switch strategies at any time without abandoning, or
+force-flattening, whatever is already open. When auto_select_enabled is
+True (see app/selection/), ANY strategy may open a brand-new entry on this
+instrument — whichever fires first owns the resulting position, same
+ownership rule as before, just no longer gated to one "active" strategy.
 
 Multiple instruments are handled by running one TradingEngine per
-instrument (each its own asyncio task) sharing the same DB — the Risk
+instrument (each its own asyncio task) inside app/runner.py's EnginePool,
+sharing the same DB and a single shared RiskGate/rate-limiter — the Risk
 Gate's global checks (total capital allocated, max concurrent positions)
 naturally stay correct across engines because they're computed from the DB,
-not from in-memory state private to one engine. The one thing this doesn't
-handle yet is folding another instrument's unrealized P&L into this
-engine's circuit-breaker check — fine for the Phase 1 MVP's single/dual
-large-cap-stock scope, but worth revisiting before running many instruments
-at once.
+not from in-memory state private to one engine. The daily-loss circuit
+breaker is deliberately NOT computed here — see
+app/execution/circuit_breaker.py, which checks the whole portfolio (every
+open position across every instrument) rather than just this engine's own,
+since RuntimeConfig.circuit_breaker_tripped is a single shared flag.
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Optional
 
 from sqlmodel import select
 
 from app.adaptive.shadow import ShadowTracker
-from app.alerts.telegram import alert_circuit_breaker_triggered, alert_trade_entry, alert_trade_exit
+from app.alerts.telegram import alert_trade_entry, alert_trade_exit
+from app.execution import circuit_breaker
 from app.execution.order_executor import OrderExecutor, OrderRequest
 from app.execution.risk_manager import OpenPositionInfo, RiskGate, RiskLimits
 from app.ingestion.candles import CandleStore, Tick
 from app.persistence.db import get_runtime_config, get_session
-from app.persistence.models import EventLog, Position, RuntimeConfig
-from app.strategy.base import MarketSnapshot, OpenPosition, SignalAction, Strategy
+from app.persistence.models import Position, RuntimeConfig
+from app.strategy.base import OpenPosition, SignalAction, Strategy
+from app.strategy.evaluate import build_snapshot, compute_entry_signal
 from app.strategy.indicators import IndicatorEngine
-from paper_trading.simulator import PaperPosition, PaperTradingSimulator
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +91,6 @@ class TradingEngine:
         self.risk_gate = risk_gate or RiskGate()
         self.order_executor = order_executor or OrderExecutor()
         self.shadow_tracker = shadow_tracker or ShadowTracker()
-        self.simulator = PaperTradingSimulator()
 
     def on_tick(self, tick: Tick) -> None:
         closed_candles = self.candle_store.on_tick(tick, [self.timeframe])
@@ -102,8 +107,8 @@ class TradingEngine:
         with get_session() as session:
             config = get_runtime_config(session)
 
-            self._check_circuit_breaker(session, config, current_price, latest.start_time)
             self._update_last_price(session, current_price)
+            circuit_breaker.check_and_enforce(session, config, latest.start_time)
 
             if config.adaptive_mode:
                 self.shadow_tracker.reconcile_active_strategy(
@@ -112,25 +117,23 @@ class TradingEngine:
 
             for name, strategy in self.strategies.items():
                 position_row = self._open_position_for(session, name)
-                if position_row is None and name != config.active_strategy:
+                # Legacy single-instrument mode only lets the active strategy
+                # open new entries; auto-select mode lets any of them try.
+                eligible_for_new_entry = config.auto_select_enabled or name == config.active_strategy
+                if position_row is None and not eligible_for_new_entry:
                     if config.adaptive_mode:
-                        indicators = self.indicator_engine.compute(
-                            self.instrument_token, self.timeframe, candles, strategy.required_indicators
-                        )
-                        snapshot = MarketSnapshot(
-                            self.instrument_token, self.tradingsymbol, self.timeframe, candles, indicators
+                        snapshot = build_snapshot(
+                            self.indicator_engine, strategy, self.instrument_token, self.tradingsymbol, self.timeframe, candles
                         )
                         self.shadow_tracker.run_bar(
                             session, name, strategy, snapshot, config, self.exchange, self.lot_size, current_price, latest.end_time
                         )
-                    continue  # only the active strategy considers new entries
+                    continue
 
                 open_position = _to_open_position(position_row) if position_row else None
-                indicators = self.indicator_engine.compute(
-                    self.instrument_token, self.timeframe, candles, strategy.required_indicators
+                signal = compute_entry_signal(
+                    self.indicator_engine, strategy, self.instrument_token, self.tradingsymbol, self.timeframe, candles, open_position
                 )
-                snapshot = MarketSnapshot(self.instrument_token, self.tradingsymbol, self.timeframe, candles, indicators)
-                signal = strategy.on_bar(snapshot, open_position)
 
                 if signal.action == SignalAction.HOLD:
                     continue
@@ -193,61 +196,6 @@ class TradingEngine:
             if closed is not None:
                 alert_trade_exit(strategy_name, self.tradingsymbol, closed.net_pnl or 0.0)
 
-    def _check_circuit_breaker(self, session, config: RuntimeConfig, current_price: float, as_of: datetime) -> None:
-        today = as_of.date().isoformat()
-        if config.circuit_breaker_tripped and config.circuit_breaker_tripped_on == today:
-            return  # already tripped today, nothing new to do
-        if config.circuit_breaker_tripped and config.circuit_breaker_tripped_on != today:
-            self._reset_circuit_breaker(session, config)  # new trading day
-
-        open_positions = self._all_open_positions_for_instrument(session)
-        realized_today = self._realized_pnl_today(session, today)
-        unrealized = sum(
-            self.simulator.mark_to_market(_to_paper_position(p), current_price) for p in open_positions
-        )
-        total_pnl_today = realized_today + unrealized
-
-        if total_pnl_today <= -abs(config.daily_loss_limit):
-            self._trip_circuit_breaker(session, config, total_pnl_today, open_positions, current_price, as_of)
-
-    def _trip_circuit_breaker(self, session, config, total_pnl_today, open_positions, current_price, as_of) -> None:
-        config.circuit_breaker_tripped = True
-        config.circuit_breaker_tripped_on = as_of.date().isoformat()
-        session.add(config)
-        session.add(
-            EventLog(
-                event_type="CIRCUIT_BREAKER_TRIGGERED",
-                message=f"Daily loss limit breached: {total_pnl_today:.2f} <= -{config.daily_loss_limit}",
-                payload=str({"total_pnl_today": total_pnl_today, "open_positions": len(open_positions)}),
-            )
-        )
-        session.commit()
-        logger.warning("CIRCUIT BREAKER TRIPPED — squaring off %d open position(s)", len(open_positions))
-        alert_circuit_breaker_triggered(total_pnl_today, len(open_positions))
-
-        for position_row in open_positions:
-            exit_transaction_type = "SELL" if position_row.direction == "LONG" else "BUY"
-            request = OrderRequest(
-                strategy_name=position_row.strategy_name,
-                instrument_mode=position_row.instrument_mode,
-                tradingsymbol=position_row.tradingsymbol,
-                exchange=position_row.exchange,
-                transaction_type=exit_transaction_type,
-                quantity=position_row.quantity,
-                product="MIS",
-            )
-            closed = self.order_executor.close_position(
-                session, position_row, request, mode=config.trading_mode, exit_price=current_price, exit_time=as_of
-            )
-            if closed is not None:
-                alert_trade_exit(position_row.strategy_name, position_row.tradingsymbol, closed.net_pnl or 0.0)
-
-    def _reset_circuit_breaker(self, session, config: RuntimeConfig) -> None:
-        config.circuit_breaker_tripped = False
-        config.circuit_breaker_tripped_on = None
-        session.add(config)
-        session.commit()
-
     def _update_last_price(self, session, current_price: float) -> None:
         open_positions = self._all_open_positions_for_instrument(session)
         for position_row in open_positions:
@@ -275,20 +223,3 @@ class TradingEngine:
     def _all_open_positions(self, session) -> list[OpenPositionInfo]:
         rows = session.exec(select(Position).where(Position.status == "OPEN")).all()
         return [OpenPositionInfo(capital_deployed=row.entry_price * row.quantity) for row in rows]
-
-    def _realized_pnl_today(self, session, today: str) -> float:
-        closed = session.exec(select(Position).where(Position.status == "CLOSED")).all()
-        return sum(p.net_pnl or 0.0 for p in closed if p.exit_time and p.exit_time.date().isoformat() == today)
-
-
-def _to_paper_position(row: Position) -> PaperPosition:
-    return PaperPosition(
-        strategy_name=row.strategy_name,
-        tradingsymbol=row.tradingsymbol,
-        direction=row.direction,
-        quantity=row.quantity,
-        entry_price=row.entry_price,
-        entry_time=row.entry_time,
-        stop_loss=row.stop_loss,
-        target=row.target,
-    )

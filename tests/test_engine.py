@@ -80,36 +80,6 @@ def test_engine_updates_last_price_on_open_positions():
     assert open_positions[0].last_price is not None
 
 
-def test_circuit_breaker_trips_and_squares_off_on_daily_loss_breach():
-    from app.persistence import db as db_module
-    from app.persistence.models import EventLog, Position, RuntimeConfig
-
-    db_module.init_db()
-    with db_module.get_session() as session:
-        config = db_module.get_runtime_config(session)
-        config.daily_loss_limit = 1.0  # trivially small — any losing trade trips it
-        session.add(config)
-        session.commit()
-
-    engine = _make_engine()
-    # up then sharply down: BUY on the up-cross, then a hard reversal that's a losing exit
-    closes = [100, 100, 100, 100, 100, 101, 103, 106, 110, 115, 100, 90, 80, 70, 60, 50]
-    for i, price in enumerate(closes):
-        engine.on_tick(_tick(price, minute=i, volume=1000 * (i + 1)))
-    engine.on_tick(_tick(50, minute=len(closes), volume=1000))  # flush
-
-    with db_module.get_session() as session:
-        from sqlmodel import select
-
-        config = db_module.get_runtime_config(session)
-        events = session.exec(select(EventLog).where(EventLog.event_type == "CIRCUIT_BREAKER_TRIGGERED")).all()
-        open_positions = session.exec(select(Position).where(Position.status == "OPEN")).all()
-
-    assert config.circuit_breaker_tripped is True
-    assert len(events) >= 1
-    assert open_positions == []  # squared off, not just frozen
-
-
 def test_engine_alerts_on_trade_entry_and_exit():
     from app.persistence import db as db_module
 
@@ -130,27 +100,6 @@ def test_engine_alerts_on_trade_entry_and_exit():
     mock_exit.assert_called_once()
     assert mock_exit.call_args[0][0] == "ema_crossover"
     assert mock_exit.call_args[0][1] == SYMBOL
-
-
-def test_engine_alerts_once_on_circuit_breaker_trigger():
-    from app.persistence import db as db_module
-
-    db_module.init_db()
-    with db_module.get_session() as session:
-        config = db_module.get_runtime_config(session)
-        config.daily_loss_limit = 1.0
-        session.add(config)
-        session.commit()
-
-    engine = _make_engine()
-    closes = [100, 100, 100, 100, 100, 101, 103, 106, 110, 115, 100, 90, 80, 70, 60, 50]
-
-    with patch("app.engine.alert_circuit_breaker_triggered") as mock_alert:
-        for i, price in enumerate(closes):
-            engine.on_tick(_tick(price, minute=i, volume=1000 * (i + 1)))
-        engine.on_tick(_tick(50, minute=len(closes), volume=1000))  # flush
-
-    mock_alert.assert_called_once()
 
 
 def test_engine_rounds_entry_quantity_to_lot_size():

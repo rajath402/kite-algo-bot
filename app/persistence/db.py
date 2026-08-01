@@ -24,6 +24,13 @@ engine = create_engine(f"sqlite:///{_db_path}", echo=False)
 _ADDED_COLUMNS = [
     ("reconciliation_halted", "BOOLEAN DEFAULT 0"),
     ("bar_timeframe_minutes", "INTEGER DEFAULT 5"),
+    ("auto_select_enabled", "BOOLEAN DEFAULT 0"),
+    ("max_concurrent_instruments", "INTEGER DEFAULT 4"),
+    ("screening_interval_seconds", "INTEGER DEFAULT 120"),
+    ("watchlist_min_avg_volume", "REAL DEFAULT 500000"),
+    ("watchlist_min_atr_pct", "REAL DEFAULT 1.0"),
+    ("watchlist_liquidity_lookback_days", "INTEGER DEFAULT 20"),
+    ("watchlist_atr_period", "INTEGER DEFAULT 14"),
 ]
 
 

@@ -78,6 +78,31 @@ class MarketDataIngestor:
     def stop(self) -> None:
         self.ticker.close()
 
+    def subscribe(self, tokens: list[int]) -> None:
+        """Adds tokens to the live subscription (e.g. an instrument the
+        selection layer just promoted). Updates self.instrument_tokens
+        first so a later reconnect's _on_connect resubscribes the current
+        set, then pushes the change to the live socket if already
+        connected."""
+        new_tokens = [t for t in tokens if t not in self.instrument_tokens]
+        if not new_tokens:
+            return
+        self.instrument_tokens = self.instrument_tokens + new_tokens
+        if self._ever_connected:
+            self.ticker.subscribe(new_tokens)
+            self.ticker.set_mode(self.ticker.MODE_FULL, new_tokens)
+
+    def unsubscribe(self, tokens: list[int]) -> None:
+        """Drops tokens from the live subscription (e.g. a demoted
+        instrument with no open position left). Safe to call for a token
+        that's still open elsewhere — it simply won't be in `tokens`."""
+        removed = [t for t in tokens if t in self.instrument_tokens]
+        if not removed:
+            return
+        self.instrument_tokens = [t for t in self.instrument_tokens if t not in removed]
+        if self._ever_connected:
+            self.ticker.unsubscribe(removed)
+
     def _on_ticks(self, _ws, ticks: list[dict]) -> None:
         for raw in ticks:
             tick = normalize_tick(raw)
