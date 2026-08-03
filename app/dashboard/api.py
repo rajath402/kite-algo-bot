@@ -85,6 +85,37 @@ class ConfigUpdate(BaseModel):
     watchlist_atr_period: Optional[int] = None
 
 
+_VALID_EXCHANGES_BY_INSTRUMENT_MODE = {
+    InstrumentMode.EQUITY_INTRADAY: {"NSE", "BSE"},
+    InstrumentMode.INDEX_OPTIONS: {"NFO", "BFO"},
+    InstrumentMode.FUTURES: {"NFO", "BFO"},
+}
+
+
+def _validate_instrument_consistency(instrument_mode: InstrumentMode, exchange: str, lot_size: int) -> None:
+    """Cross-field guard the per-field checks below can't catch: an
+    exchange/lot_size that's individually valid but nonsensical for the
+    given instrument_mode (e.g. NSE — the cash/equity segment — paired with
+    'futures', or lot_size=1 for an F&O contract whose exchange-published
+    lot size is essentially never 1). Only enforced when a request actually
+    touches instrument_mode/exchange/lot_size (see call site) so an
+    unrelated config edit is never blocked by an old, already-saved
+    mismatch it isn't even trying to change."""
+    valid_exchanges = _VALID_EXCHANGES_BY_INSTRUMENT_MODE[instrument_mode]
+    if exchange.strip().upper() not in valid_exchanges:
+        raise HTTPException(
+            status_code=400,
+            detail=f"exchange must be one of {sorted(valid_exchanges)} for instrument_mode '{instrument_mode.value}'",
+        )
+    if instrument_mode == InstrumentMode.EQUITY_INTRADAY and lot_size != 1:
+        raise HTTPException(status_code=400, detail="lot_size must be 1 for instrument_mode 'equity_intraday'")
+    if instrument_mode != InstrumentMode.EQUITY_INTRADAY and lot_size == 1:
+        raise HTTPException(
+            status_code=400,
+            detail=f"lot_size cannot be 1 for instrument_mode '{instrument_mode.value}' — set it to the contract's published lot size",
+        )
+
+
 @router.post("/api/config")
 def update_config(body: ConfigUpdate) -> RuntimeConfig:
     if body.active_strategy is not None and body.active_strategy not in AVAILABLE_STRATEGIES:
@@ -118,6 +149,14 @@ def update_config(body: ConfigUpdate) -> RuntimeConfig:
 
     with get_session() as session:
         config = get_runtime_config(session)
+
+        touched = {"instrument_mode", "exchange", "lot_size"} & body.model_fields_set
+        if touched:
+            effective_instrument_mode = body.instrument_mode if body.instrument_mode is not None else config.instrument_mode
+            effective_exchange = body.exchange if body.exchange is not None else config.exchange
+            effective_lot_size = body.lot_size if body.lot_size is not None else config.lot_size
+            _validate_instrument_consistency(effective_instrument_mode, effective_exchange, effective_lot_size)
+
         updates = body.model_dump(exclude_unset=True)
         for field_name, value in updates.items():
             setattr(config, field_name, value)

@@ -31,7 +31,12 @@ def test_update_config_changes_tradingsymbol_exchange_and_lot_size():
     with _client() as client:
         response = client.post(
             "/api/config",
-            json={"tradingsymbol": "NIFTY25JUL24800CE", "exchange": "NFO", "lot_size": 75},
+            json={
+                "instrument_mode": "index_options",
+                "tradingsymbol": "NIFTY25JUL24800CE",
+                "exchange": "NFO",
+                "lot_size": 75,
+            },
         )
         assert response.status_code == 200
         body = response.json()
@@ -50,6 +55,66 @@ def test_update_config_rejects_non_positive_lot_size():
     with _client() as client:
         response = client.post("/api/config", json={"lot_size": 0})
         assert response.status_code == 400
+
+
+def test_update_config_rejects_exchange_invalid_for_instrument_mode():
+    with _client() as client:
+        # default instrument_mode is equity_intraday — NFO is an F&O exchange, not valid here
+        response = client.post("/api/config", json={"exchange": "NFO"})
+        assert response.status_code == 400
+        assert "exchange" in response.json()["detail"]
+
+
+def test_update_config_rejects_switching_to_futures_without_a_valid_exchange():
+    with _client() as client:
+        # exchange stays the default NSE — invalid once instrument_mode becomes futures
+        response = client.post("/api/config", json={"instrument_mode": "futures"})
+        assert response.status_code == 400
+
+
+def test_update_config_rejects_lot_size_one_for_futures():
+    with _client() as client:
+        response = client.post(
+            "/api/config",
+            json={"instrument_mode": "futures", "exchange": "NFO", "lot_size": 1},
+        )
+        assert response.status_code == 400
+        assert "lot_size" in response.json()["detail"]
+
+
+def test_update_config_rejects_lot_size_other_than_one_for_equity():
+    with _client() as client:
+        response = client.post("/api/config", json={"lot_size": 75})
+        assert response.status_code == 400
+
+
+def test_update_config_accepts_consistent_futures_combo():
+    with _client() as client:
+        response = client.post(
+            "/api/config",
+            json={
+                "instrument_mode": "futures",
+                "exchange": "NFO",
+                "tradingsymbol": "RELIANCE25JULFUT",
+                "lot_size": 250,
+            },
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["instrument_mode"] == "futures"
+        assert body["exchange"] == "NFO"
+        assert body["lot_size"] == 250
+
+
+def test_update_config_unrelated_field_is_not_blocked_by_instrument_fields():
+    """A request that doesn't touch instrument_mode/exchange/lot_size at all
+    must never be rejected because of them — even if some other legacy state
+    were inconsistent, this update isn't the one that created or needs to
+    fix it."""
+    with _client() as client:
+        response = client.post("/api/config", json={"daily_loss_limit": 2000})
+        assert response.status_code == 200
+        assert response.json()["daily_loss_limit"] == 2000
 
 
 def test_update_config_changes_active_strategy():
