@@ -195,16 +195,18 @@ def test_promotes_only_up_to_available_slots():
         ltp_map={"NSE:AAA": 201, "NSE:BBB": 202},
     )
 
-    # Isolate this test to the slot-capping logic: both candidates "fire",
-    # so the only thing under test is that only `available_slots` get promoted.
-    original = selector_module._first_firing_strategy
-    selector_module._first_firing_strategy = lambda *a, **k: "ema_crossover"
+    # Isolate this test to the slot-capping logic: both candidates "fire"
+    # identically, so the only thing under test is that only
+    # `available_slots` get promoted (the tie is broken by insertion order
+    # since sort() is stable and both candidates are otherwise equal).
+    original = selector_module._all_firing_strategies
+    selector_module._all_firing_strategies = lambda *a, **k: ["ema_crossover"]
     try:
         with db_module.get_session() as session:
             config = db_module.get_runtime_config(session)
             decision = selector_module.evaluate_watchlist(session, kite, config, active_tokens=set())
     finally:
-        selector_module._first_firing_strategy = original
+        selector_module._all_firing_strategies = original
 
     assert len(decision.promote) == 1
 
@@ -237,3 +239,534 @@ def test_instrument_token_resolution_is_cached_across_cycles():
 
         row = session.exec(select(WatchlistInstrument)).first()
     assert row.instrument_token == 201
+
+
+def test_daily_screening_is_reused_for_the_rest_of_the_day_no_repeat_kite_call():
+    """The durable, restart-proof cache: a row already screened today must
+    never trigger a second kite.historical_data() call that same day."""
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection.selector import evaluate_watchlist
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = _permissive_config(session)
+        config.watchlist_min_avg_volume = 999_999_999  # fails filter — stays on the watchlist across cycles
+        session.add(config)
+        session.commit()
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE", instrument_token=201))
+        session.commit()
+
+    kite = _kite(daily_rows=_daily_rows())
+
+    for _ in range(3):
+        with db_module.get_session() as session:
+            config = db_module.get_runtime_config(session)
+            evaluate_watchlist(session, kite, config, active_tokens=set())
+
+    assert kite.historical_data.call_count == 1
+
+
+def test_screening_cache_survives_watchlist_row_removed_and_readded_same_day():
+    """The fix: removing a WatchlistInstrument row and re-adding the same
+    symbol later the same day must reuse the already-known-today numbers
+    via SymbolScreeningCache, instead of forgetting them just because the
+    row itself is brand new."""
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection.selector import evaluate_watchlist
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = _permissive_config(session)
+        config.watchlist_min_avg_volume = 999_999_999  # fails filter — stays on the watchlist
+        session.add(config)
+        session.commit()
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE", instrument_token=201))
+        session.commit()
+
+    kite = _kite(daily_rows=_daily_rows())
+
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        evaluate_watchlist(session, kite, config, active_tokens=set())
+
+    assert kite.historical_data.call_count == 1
+
+    # Simulate "removed, then re-added the same day": delete the row and
+    # insert a brand-new one for the same symbol.
+    with db_module.get_session() as session:
+        from sqlmodel import select
+
+        old_row = session.exec(select(WatchlistInstrument)).first()
+        session.delete(old_row)
+        session.commit()
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE", instrument_token=201))
+        session.commit()
+
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        evaluate_watchlist(session, kite, config, active_tokens=set())
+
+    # No new Kite call — the new row picked up today's cached numbers instead.
+    assert kite.historical_data.call_count == 1
+
+    with db_module.get_session() as session:
+        from sqlmodel import select
+
+        row = session.exec(select(WatchlistInstrument)).first()
+    assert row.last_screened_at is not None
+    assert row.last_avg_volume is not None
+
+
+def test_screening_cache_is_shared_between_active_and_watchlist_rows():
+    """An ActiveInstrument's screening (demotion pass) populates the same
+    symbol-keyed cache a WatchlistInstrument row for that symbol would
+    then reuse."""
+    from app.persistence import db as db_module
+    from app.persistence.models import ActiveInstrument, WatchlistInstrument
+    from app.selection.selector import evaluate_watchlist
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = _permissive_config(session)
+        config.watchlist_min_avg_volume = 999_999_999  # impossible — always demoted, never promoted
+        session.add(config)
+        session.commit()
+        session.add(
+            ActiveInstrument(
+                instrument_token=RELIANCE_TOKEN,
+                tradingsymbol="RELIANCE",
+                exchange="NSE",
+                promoted_by_strategy="ema_crossover",
+            )
+        )
+        session.commit()
+
+    kite = _kite(daily_rows=_daily_rows())
+
+    # Cycle 1: ActiveInstrument gets screened (and demoted) — populates the cache.
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        decision = evaluate_watchlist(session, kite, config, active_tokens={RELIANCE_TOKEN})
+    assert decision.demote == [RELIANCE_TOKEN]
+    assert kite.historical_data.call_count == 1
+
+    # Now a fresh WatchlistInstrument row for the same symbol appears later the same day.
+    with db_module.get_session() as session:
+        session.add(WatchlistInstrument(tradingsymbol="RELIANCE", exchange="NSE", instrument_token=RELIANCE_TOKEN))
+        session.commit()
+
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        evaluate_watchlist(session, kite, config, active_tokens=set())
+
+    # Reused the ActiveInstrument screening's cached result — no second Kite call.
+    assert kite.historical_data.call_count == 1
+
+
+def test_records_failed_liquidity_decision_with_detail():
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection.selector import DECISION_FAILED_LIQUIDITY, evaluate_watchlist
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = _permissive_config(session)
+        config.watchlist_min_avg_volume = 999_999_999
+        session.add(config)
+        session.commit()
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE", instrument_token=201))
+        session.commit()
+
+    kite = _kite(daily_rows=_daily_rows(volume=1000))
+
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        evaluate_watchlist(session, kite, config, active_tokens=set())
+
+    with db_module.get_session() as session:
+        from sqlmodel import select
+
+        row = session.exec(select(WatchlistInstrument)).first()
+    assert row.last_decision == DECISION_FAILED_LIQUIDITY
+    assert "999,999,999" in row.last_decision_detail
+    assert row.last_screened_at is not None
+
+
+def test_records_failed_volatility_decision_with_detail():
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection.selector import DECISION_FAILED_VOLATILITY, evaluate_watchlist
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = _permissive_config(session)
+        config.watchlist_min_avg_volume = 0
+        config.watchlist_min_atr_pct = 999  # impossible — flat candles have ~0 ATR anyway
+        session.add(config)
+        session.commit()
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE", instrument_token=201))
+        session.commit()
+
+    kite = _kite(daily_rows=_daily_rows())
+
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        evaluate_watchlist(session, kite, config, active_tokens=set())
+
+    with db_module.get_session() as session:
+        from sqlmodel import select
+
+        row = session.exec(select(WatchlistInstrument)).first()
+    assert row.last_decision == DECISION_FAILED_VOLATILITY
+
+
+def test_records_no_signal_decision_when_filter_passes_but_nothing_fires():
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection.selector import DECISION_NO_SIGNAL, evaluate_watchlist
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        _permissive_config(session)  # trivial thresholds — always passes
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE", instrument_token=201))
+        session.commit()
+
+    # Flat intraday candle -> no strategy fires an entry signal
+    kite = _kite(daily_rows=_daily_rows(), intraday_rows=_intraday_rows(n=1))
+
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        evaluate_watchlist(session, kite, config, active_tokens=set())
+
+    with db_module.get_session() as session:
+        from sqlmodel import select
+
+        row = session.exec(select(WatchlistInstrument)).first()
+    assert row.last_decision == DECISION_NO_SIGNAL
+
+
+def test_records_promoted_decision_with_the_firing_strategy():
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection import selector as selector_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        _permissive_config(session)
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE", instrument_token=201))
+        session.commit()
+
+    kite = _kite(daily_rows=_daily_rows(), intraday_rows=_intraday_rows())
+
+    original = selector_module._all_firing_strategies
+    selector_module._all_firing_strategies = lambda *a, **k: ["ema_crossover"]
+    try:
+        with db_module.get_session() as session:
+            config = db_module.get_runtime_config(session)
+            decision = selector_module.evaluate_watchlist(session, kite, config, active_tokens=set())
+    finally:
+        selector_module._all_firing_strategies = original
+
+    assert len(decision.promote) == 1
+    with db_module.get_session() as session:
+        from sqlmodel import select
+
+        row = session.exec(select(WatchlistInstrument)).first()
+    assert row.last_decision == selector_module.DECISION_PROMOTED
+    assert "ema_crossover" in row.last_decision_detail
+
+
+def test_records_outranked_decision_for_rows_past_the_cap():
+    """Under the full-scan design, every qualifying row is still screened
+    and strategy-checked even when no slots are free — the cap is applied
+    only after ranking, not before any Kite call."""
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection import selector as selector_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = _permissive_config(session)
+        config.max_concurrent_instruments = 0  # no slots at all
+        session.add(config)
+        session.commit()
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE"))
+        session.commit()
+
+    kite = _kite(daily_rows=_daily_rows(), intraday_rows=_intraday_rows(), ltp_map={"NSE:AAA": 201})
+
+    original = selector_module._all_firing_strategies
+    selector_module._all_firing_strategies = lambda *a, **k: ["ema_crossover"]
+    try:
+        with db_module.get_session() as session:
+            config = db_module.get_runtime_config(session)
+            selector_module.evaluate_watchlist(session, kite, config, active_tokens=set())
+    finally:
+        selector_module._all_firing_strategies = original
+
+    kite.historical_data.assert_called()  # full scan still screens and checks strategies
+    with db_module.get_session() as session:
+        from sqlmodel import select
+
+        row = session.exec(select(WatchlistInstrument)).first()
+    assert row.last_decision == selector_module.DECISION_OUTRANKED
+    assert "0 slot(s)" in row.last_decision_detail
+
+
+def test_ranks_strategy_agreement_count_ahead_of_inr_volume():
+    """Primary sort key is strategies-fired count, not turnover: a candidate
+    with more strategies agreeing must win the only slot even if a rival has
+    far higher INR volume."""
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection import selector as selector_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = _permissive_config(session)
+        config.max_concurrent_instruments = 1  # only one slot — forces a ranking decision
+        session.add(config)
+        session.commit()
+        # AAA: huge INR turnover (volume 100k @ close 1000) but only 1 strategy fires.
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE", instrument_token=201))
+        # BBB: tiny INR turnover (volume 1k @ close 100) but 2 strategies agree.
+        session.add(WatchlistInstrument(tradingsymbol="BBB", exchange="NSE", instrument_token=202))
+        session.commit()
+
+    def historical_data(instrument_token, from_dt, to_dt, interval):
+        volume, price = (100_000, 1000) if instrument_token == 201 else (1_000, 100)
+        if interval == "day":
+            return _daily_rows(volume=volume)
+        return [
+            {
+                "date": datetime(2026, 7, 31, 9, 15),
+                "open": price,
+                "high": price + 1,
+                "low": price - 1,
+                "close": price,
+                "volume": 500,
+            }
+        ]
+
+    kite = MagicMock()
+    kite.historical_data.side_effect = historical_data
+
+    original = selector_module._all_firing_strategies
+    selector_module._all_firing_strategies = (
+        lambda strategies, engine, token, tradingsymbol, timeframe, candles: (
+            ["ema_crossover"] if tradingsymbol == "AAA" else ["ema_crossover", "orb"]
+        )
+    )
+    try:
+        with db_module.get_session() as session:
+            config = db_module.get_runtime_config(session)
+            decision = selector_module.evaluate_watchlist(session, kite, config, active_tokens=set())
+    finally:
+        selector_module._all_firing_strategies = original
+
+    assert len(decision.promote) == 1
+    assert decision.promote[0].tradingsymbol == "BBB"
+
+
+def test_ranks_by_inr_volume_when_strategy_agreement_ties():
+    """When agreement count ties, higher INR turnover (avg volume x latest
+    close) wins the slot, not raw share volume."""
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection import selector as selector_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = _permissive_config(session)
+        config.max_concurrent_instruments = 1
+        session.add(config)
+        session.commit()
+        # AAA: fewer shares traded (10k) but a much higher price (2000) -> bigger INR turnover.
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE", instrument_token=201))
+        # BBB: more shares traded (50k) but a low price (10) -> smaller INR turnover.
+        session.add(WatchlistInstrument(tradingsymbol="BBB", exchange="NSE", instrument_token=202))
+        session.commit()
+
+    def historical_data(instrument_token, from_dt, to_dt, interval):
+        volume, price = (10_000, 2000) if instrument_token == 201 else (50_000, 10)
+        if interval == "day":
+            return _daily_rows(volume=volume)
+        return [
+            {
+                "date": datetime(2026, 7, 31, 9, 15),
+                "open": price,
+                "high": price + 1,
+                "low": price - 1,
+                "close": price,
+                "volume": 500,
+            }
+        ]
+
+    kite = MagicMock()
+    kite.historical_data.side_effect = historical_data
+
+    original = selector_module._all_firing_strategies
+    selector_module._all_firing_strategies = lambda *a, **k: ["ema_crossover"]  # same agreement count for both
+    try:
+        with db_module.get_session() as session:
+            config = db_module.get_runtime_config(session)
+            decision = selector_module.evaluate_watchlist(session, kite, config, active_tokens=set())
+    finally:
+        selector_module._all_firing_strategies = original
+
+    assert len(decision.promote) == 1
+    assert decision.promote[0].tradingsymbol == "AAA"  # 10,000 x 2000 = 20,000,000 > 50,000 x 10 = 500,000
+
+
+def test_ranks_by_atr_pct_when_agreement_and_inr_volume_both_tie():
+    """Final tiebreak is ATR% when strategy agreement count and INR volume
+    are identical between two candidates."""
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection import selector as selector_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = _permissive_config(session)
+        config.max_concurrent_instruments = 1
+        config.watchlist_atr_period = 3  # short period so a handful of daily rows is enough for a real ATR
+        session.add(config)
+        session.commit()
+        session.add(WatchlistInstrument(tradingsymbol="AAA", exchange="NSE", instrument_token=201))
+        session.add(WatchlistInstrument(tradingsymbol="BBB", exchange="NSE", instrument_token=202))
+        session.commit()
+
+    def _volatile_daily_rows(spread):
+        # Same volume and closing price for both symbols (so avg_volume and
+        # INR volume tie exactly) — only the high/low spread differs, which
+        # is all compute_atr_pct's true-range calculation is sensitive to.
+        return [
+            {
+                "date": datetime(2026, 1, 1) + timedelta(days=i),
+                "open": 100,
+                "high": 100 + spread,
+                "low": 100 - spread,
+                "close": 100,
+                "volume": 1000,
+            }
+            for i in range(5)
+        ]
+
+    def historical_data(instrument_token, from_dt, to_dt, interval):
+        spread = 20 if instrument_token == 201 else 1  # AAA has far wider daily swings -> higher ATR%
+        if interval == "day":
+            return _volatile_daily_rows(spread)
+        return [
+            {"date": datetime(2026, 7, 31, 9, 15), "open": 100, "high": 101, "low": 99, "close": 100, "volume": 500}
+        ]
+
+    kite = MagicMock()
+    kite.historical_data.side_effect = historical_data
+
+    original = selector_module._all_firing_strategies
+    selector_module._all_firing_strategies = lambda *a, **k: ["ema_crossover"]  # same agreement count for both
+    try:
+        with db_module.get_session() as session:
+            config = db_module.get_runtime_config(session)
+            decision = selector_module.evaluate_watchlist(session, kite, config, active_tokens=set())
+    finally:
+        selector_module._all_firing_strategies = original
+
+    assert len(decision.promote) == 1
+    assert decision.promote[0].tradingsymbol == "AAA"
+
+
+def test_records_active_decision_for_a_currently_active_watchlist_row():
+    from app.persistence import db as db_module
+    from app.persistence.models import ActiveInstrument, WatchlistInstrument
+    from app.selection.selector import DECISION_ACTIVE, evaluate_watchlist
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        _permissive_config(session)
+        session.add(WatchlistInstrument(tradingsymbol="RELIANCE", exchange="NSE", instrument_token=RELIANCE_TOKEN))
+        session.add(
+            ActiveInstrument(
+                instrument_token=RELIANCE_TOKEN,
+                tradingsymbol="RELIANCE",
+                exchange="NSE",
+                promoted_by_strategy="ema_crossover",
+            )
+        )
+        session.commit()
+        _open_position(session, "RELIANCE")  # keeps it active through the demotion pass too
+
+    kite = _kite(daily_rows=_daily_rows())
+
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        evaluate_watchlist(session, kite, config, active_tokens={RELIANCE_TOKEN})
+
+    with db_module.get_session() as session:
+        from sqlmodel import select
+
+        row = session.exec(select(WatchlistInstrument)).first()
+    assert row.last_decision == DECISION_ACTIVE
+
+
+def test_records_demoted_decision_on_the_matching_watchlist_row():
+    from app.persistence import db as db_module
+    from app.persistence.models import ActiveInstrument, WatchlistInstrument
+    from app.selection.selector import DECISION_DEMOTED, evaluate_watchlist
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = _permissive_config(session)
+        config.watchlist_min_avg_volume = 999_999_999  # impossible — will fail on demotion re-screen
+        session.add(config)
+        session.commit()
+        session.add(WatchlistInstrument(tradingsymbol="RELIANCE", exchange="NSE", instrument_token=RELIANCE_TOKEN))
+        session.add(
+            ActiveInstrument(
+                instrument_token=RELIANCE_TOKEN,
+                tradingsymbol="RELIANCE",
+                exchange="NSE",
+                promoted_by_strategy="ema_crossover",
+            )
+        )
+        session.commit()
+
+    kite = _kite(daily_rows=_daily_rows())
+
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        decision = evaluate_watchlist(session, kite, config, active_tokens={RELIANCE_TOKEN})
+
+    assert decision.demote == [RELIANCE_TOKEN]
+    with db_module.get_session() as session:
+        from sqlmodel import select
+
+        row = session.exec(select(WatchlistInstrument)).first()
+    assert row.last_decision == DECISION_DEMOTED
+
+
+def test_records_token_unresolved_decision():
+    from app.persistence import db as db_module
+    from app.persistence.models import WatchlistInstrument
+    from app.selection.selector import DECISION_TOKEN_UNRESOLVED, evaluate_watchlist
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        _permissive_config(session)
+        session.add(WatchlistInstrument(tradingsymbol="UNKNOWN", exchange="NSE"))  # no instrument_token yet
+        session.commit()
+
+    kite = _kite()
+    kite.ltp.side_effect = Exception("symbol not found")
+
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        evaluate_watchlist(session, kite, config, active_tokens=set())
+
+    with db_module.get_session() as session:
+        from sqlmodel import select
+
+        row = session.exec(select(WatchlistInstrument)).first()
+    assert row.last_decision == DECISION_TOKEN_UNRESOLVED

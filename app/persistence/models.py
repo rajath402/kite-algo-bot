@@ -190,6 +190,16 @@ class WatchlistInstrument(SQLModel, table=True):
     source: str = Field(default="manual")  # "manual" | "default_populate" — display only
     notes: Optional[str] = Field(default=None)
 
+    # Last screening result — doubles as both the dashboard's "why was this
+    # stock (not) selected" explain data AND the cache that lets the
+    # selector skip a redundant kite.historical_data() call when a symbol
+    # has already been screened today (see app/selection/selector.py).
+    last_screened_at: Optional[datetime] = Field(default=None)
+    last_avg_volume: Optional[float] = Field(default=None)
+    last_atr_pct: Optional[float] = Field(default=None)
+    last_decision: Optional[str] = Field(default=None)  # e.g. "failed_liquidity", "promoted", "active"
+    last_decision_detail: Optional[str] = Field(default=None)  # human-readable explanation
+
 
 class ActiveInstrument(SQLModel, table=True):
     """Durable breadcrumb of the currently-promoted instrument set, so a
@@ -204,6 +214,25 @@ class ActiveInstrument(SQLModel, table=True):
     exchange: str
     promoted_at: datetime = Field(default_factory=datetime.utcnow)
     promoted_by_strategy: str
+    last_screened_at: Optional[datetime] = Field(default=None)
+    last_avg_volume: Optional[float] = Field(default=None)
+    last_atr_pct: Optional[float] = Field(default=None)
+
+
+class SymbolScreeningCache(SQLModel, table=True):
+    """The daily liquidity/volatility screening cache, keyed by symbol
+    rather than by a WatchlistInstrument/ActiveInstrument row id — so
+    removing a symbol from the watchlist and re-adding it the same day
+    doesn't forget today's already-known numbers and trigger a redundant
+    kite.historical_data() call just because it's a brand-new row. Purely
+    an optimization; WatchlistInstrument/ActiveInstrument remain the
+    source of truth the dashboard actually reads from (see
+    app/selection/selector.py::_screened_metrics).
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    tradingsymbol: str = Field(index=True, unique=True)
+    exchange: str
     last_screened_at: Optional[datetime] = Field(default=None)
     last_avg_volume: Optional[float] = Field(default=None)
     last_atr_pct: Optional[float] = Field(default=None)

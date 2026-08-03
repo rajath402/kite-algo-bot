@@ -16,22 +16,31 @@ _db_path.parent.mkdir(parents=True, exist_ok=True)
 
 engine = create_engine(f"sqlite:///{_db_path}", echo=False)
 
-# Columns added to an already-existing runtimeconfig table after its initial
-# release. SQLModel.metadata.create_all() only creates missing TABLES, not
-# columns on one that already exists on disk — this project has no real
+# Columns added to already-existing tables after their initial release, keyed
+# by table name. SQLModel.metadata.create_all() only creates missing TABLES,
+# not columns on ones that already exist on disk — this project has no real
 # migration tool yet, so this is a stopgap. Replace with Alembic before Phase 4
 # (going live) if the schema keeps growing.
-_ADDED_COLUMNS = [
-    ("reconciliation_halted", "BOOLEAN DEFAULT 0"),
-    ("bar_timeframe_minutes", "INTEGER DEFAULT 5"),
-    ("auto_select_enabled", "BOOLEAN DEFAULT 0"),
-    ("max_concurrent_instruments", "INTEGER DEFAULT 4"),
-    ("screening_interval_seconds", "INTEGER DEFAULT 120"),
-    ("watchlist_min_avg_volume", "REAL DEFAULT 500000"),
-    ("watchlist_min_atr_pct", "REAL DEFAULT 1.0"),
-    ("watchlist_liquidity_lookback_days", "INTEGER DEFAULT 20"),
-    ("watchlist_atr_period", "INTEGER DEFAULT 14"),
-]
+_ADDED_COLUMNS = {
+    "runtimeconfig": [
+        ("reconciliation_halted", "BOOLEAN DEFAULT 0"),
+        ("bar_timeframe_minutes", "INTEGER DEFAULT 5"),
+        ("auto_select_enabled", "BOOLEAN DEFAULT 0"),
+        ("max_concurrent_instruments", "INTEGER DEFAULT 4"),
+        ("screening_interval_seconds", "INTEGER DEFAULT 120"),
+        ("watchlist_min_avg_volume", "REAL DEFAULT 500000"),
+        ("watchlist_min_atr_pct", "REAL DEFAULT 1.0"),
+        ("watchlist_liquidity_lookback_days", "INTEGER DEFAULT 20"),
+        ("watchlist_atr_period", "INTEGER DEFAULT 14"),
+    ],
+    "watchlistinstrument": [
+        ("last_screened_at", "TIMESTAMP"),
+        ("last_avg_volume", "REAL"),
+        ("last_atr_pct", "REAL"),
+        ("last_decision", "TEXT"),
+        ("last_decision_detail", "TEXT"),
+    ],
+}
 
 
 @event.listens_for(engine, "connect")
@@ -45,12 +54,13 @@ def _set_sqlite_pragma(dbapi_connection, _connection_record):
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
     with engine.connect() as conn:
-        for column_name, column_def in _ADDED_COLUMNS:
-            try:
-                conn.execute(text(f"ALTER TABLE runtimeconfig ADD COLUMN {column_name} {column_def}"))
-                conn.commit()
-            except Exception:
-                pass  # column already exists
+        for table_name, columns in _ADDED_COLUMNS.items():
+            for column_name, column_def in columns:
+                try:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_def}"))
+                    conn.commit()
+                except Exception:
+                    pass  # column already exists
     with Session(engine) as session:
         if session.get(RuntimeConfig, 1) is None:
             session.add(

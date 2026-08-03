@@ -433,10 +433,11 @@
       <div class="actions">
         <button class="primary" onclick="addWatchlistSymbol()">Add to watchlist</button>
         <button onclick="populateDefaults()">Populate Nifty50 defaults</button>
+        <button class="danger" onclick="removeAllWatchlistSymbols()">Remove all</button>
       </div>
       <div class="note" id="watchlist-status"></div>
       <div class="overflow"><table id="watchlist-table">
-        <thead><tr><th>Symbol</th><th>Exchange</th><th>Source</th><th>Enabled</th><th>Active</th><th></th></tr></thead>
+        <thead><tr><th>Symbol</th><th>Exchange</th><th>Source</th><th>Enabled</th><th>Active</th><th>Today's screening</th><th></th></tr></thead>
         <tbody></tbody>
       </table></div>
       <div class="empty" id="watchlist-empty">Watchlist is empty.</div>
@@ -461,7 +462,7 @@
       <div class="grid">
         <div class="field">
           <label for="instrument-mode">Instrument mode</label>
-          <select id="instrument-mode">
+          <select id="instrument-mode" onchange="onInstrumentModeChange(false)">
             {% for m in instrument_modes %}
             <option value="{{ m }}" {% if m == config.instrument_mode.value %}selected{% endif %}>{{ m }}</option>
             {% endfor %}
@@ -484,13 +485,12 @@
           </select>
         </div>
         <div class="field">
-          <label for="tradingsymbol">Tradingsymbol</label>
-          <input id="tradingsymbol" type="text" value="{{ config.tradingsymbol }}"
-                 placeholder="e.g. RELIANCE, or NIFTY25JUL24800CE for options">
+          <label for="exchange">Exchange</label>
+          <select id="exchange"></select>
         </div>
         <div class="field">
-          <label for="exchange">Exchange</label>
-          <input id="exchange" type="text" value="{{ config.exchange }}" placeholder="NSE, or NFO for F&amp;O">
+          <label for="tradingsymbol">Tradingsymbol</label>
+          <input id="tradingsymbol" type="text" value="{{ config.tradingsymbol }}">
         </div>
         <div class="field">
           <label for="lot-size">Lot size</label>
@@ -510,6 +510,7 @@
       </div>
       <div class="actions"><button class="primary" onclick="applyConfig()">Apply</button></div>
       <div class="note">Switching strategy only changes who gets consulted for new entries — any already-open position keeps being managed by whichever strategy opened it. Switching to "live" places real orders; you'll be asked to confirm.</div>
+      <div class="note">Instrument mode drives the fields below it: <strong>Exchange</strong>'s options are constrained to what's actually valid for that mode (NSE/BSE for equity, NFO/BFO for options/futures), and <strong>Lot size</strong> is locked to 1 for equity and unlocked (with a reminder to set the contract's real published lot size) for options/futures.</div>
       <div class="note">For index options/futures, the bot does NOT auto-select a strike or expiry — type the exact tradingsymbol yourself (e.g. <code>NIFTY25JUL24800CE</code>) and set lot size to the contract's published lot size (e.g. NIFTY's), not 1. Tradingsymbol/exchange/lot-size/bar-timeframe changes take effect the next time the engine (re)starts — the live market-data subscription isn't swapped on the fly.</div>
     </div>
 
@@ -589,6 +590,59 @@ function setAppTheme(name) {
 }
 setAppTheme(document.documentElement.getAttribute('data-app-theme') || 'warm');
 
+// Instrument mode -> Exchange -> Lot size/Tradingsymbol hierarchy: each field's
+// available options/behavior are driven entirely by what's selected in the
+// field before it, so the UI itself can't produce the NSE+futures / lot_size=1
+// mismatches the backend now also rejects (defense in depth, not either/or).
+const EXCHANGE_OPTIONS_BY_INSTRUMENT_MODE = {
+  equity_intraday: ['NSE', 'BSE'],
+  index_options: ['NFO', 'BFO'],
+  futures: ['NFO', 'BFO'],
+};
+const TRADINGSYMBOL_PLACEHOLDER_BY_INSTRUMENT_MODE = {
+  equity_intraday: 'e.g. RELIANCE',
+  index_options: 'e.g. NIFTY25JUL24800CE',
+  futures: 'e.g. RELIANCE25JULFUT',
+};
+
+function onInstrumentModeChange(preserveCurrentExchange) {
+  const mode = document.getElementById('instrument-mode').value;
+  const exchangeSelect = document.getElementById('exchange');
+  const options = EXCHANGE_OPTIONS_BY_INSTRUMENT_MODE[mode] || ['NSE'];
+  const previousExchange = exchangeSelect.value;
+
+  exchangeSelect.innerHTML = '';
+  for (const opt of options) {
+    const el = document.createElement('option');
+    el.value = opt;
+    el.textContent = opt;
+    exchangeSelect.appendChild(el);
+  }
+  exchangeSelect.value = (preserveCurrentExchange && options.includes(previousExchange)) ? previousExchange : options[0];
+
+  const lotSizeInput = document.getElementById('lot-size');
+  if (mode === 'equity_intraday') {
+    lotSizeInput.value = 1;
+    lotSizeInput.disabled = true;
+    lotSizeInput.title = 'Equity intraday lot size is always 1';
+  } else {
+    lotSizeInput.disabled = false;
+    lotSizeInput.title = "Set this to the contract's published lot size — check NSE's current lot sizes, they change periodically";
+    if (lotSizeInput.value === '1' || lotSizeInput.value === '') {
+      lotSizeInput.value = '';
+      lotSizeInput.placeholder = "contract's published lot size";
+    }
+  }
+
+  document.getElementById('tradingsymbol').placeholder = TRADINGSYMBOL_PLACEHOLDER_BY_INSTRUMENT_MODE[mode] || '';
+}
+// Preserve the server-rendered exchange on first load (it's already valid for
+// the persisted instrument_mode); only a deliberate mode change resets it.
+onInstrumentModeChange(true);
+document.getElementById('exchange').value = "{{ config.exchange }}";
+document.getElementById('lot-size').value = {{ config.lot_size }};
+document.getElementById('lot-size').disabled = document.getElementById('instrument-mode').value === 'equity_intraday';
+
 const TABS = ['overview', 'positions', 'watchlist', 'strategy', 'risk', 'login'];
 function showTab(name) {
   for (const t of TABS) {
@@ -603,6 +657,28 @@ setInterval(() => { if (document.getElementById('tab-watchlist').classList.conta
 
 function fmt(n) { return (n === null || n === undefined) ? '—' : Number(n).toFixed(2); }
 function pnlClass(n) { return n > 0 ? 'pos' : (n < 0 ? 'neg' : ''); }
+
+// The backend serializes naive UTC timestamps (Python's datetime.utcnow(),
+// no timezone suffix) — passed straight to `new Date(...)`, a browser
+// treats an unzoned date-TIME string as ITS OWN local time per the ES spec,
+// not UTC, so the raw UTC clock digits get echoed back unchanged (or offset
+// by the wrong amount) instead of being converted. This app is IST-domain
+// end to end (market hours, schedules), so every timestamp is explicitly
+// parsed as UTC then displayed in IST, labeled, regardless of the viewer's
+// own browser timezone.
+function _toIstDate(isoString) {
+  if (!isoString) return null;
+  const hasZone = /Z$|[+-]\d{2}:?\d{2}$/.test(isoString);
+  return new Date(hasZone ? isoString : isoString + 'Z');
+}
+function formatIstDateTime(isoString) {
+  const date = _toIstDate(isoString);
+  return date ? date.toLocaleString('en-IN', {timeZone: 'Asia/Kolkata'}) + ' IST' : '—';
+}
+function formatIstTime(isoString) {
+  const date = _toIstDate(isoString);
+  return date ? date.toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata'}) + ' IST' : '—';
+}
 function setBadge(el, level, text) {
   el.className = 'badge ' + level;
   el.innerHTML = '<span class="dot"></span>' + text;
@@ -690,7 +766,7 @@ function render(snapshot) {
   const runnerBadge = document.getElementById('runner-badge');
   const [runnerLevel, runnerText] = RUNNER_STATE_BADGE[runner.state] || ['muted', 'runner: ' + runner.state];
   setBadge(runnerBadge, runnerLevel, runnerText);
-  const lastTick = runner.last_tick_at ? new Date(runner.last_tick_at).toLocaleTimeString() : 'never';
+  const lastTick = runner.last_tick_at ? formatIstTime(runner.last_tick_at) : 'never';
   document.getElementById('runner-health-line').textContent = `Runner state: ${runner.state} · last tick: ${lastTick}`;
 
   animateNumber(document.getElementById('pnl-total'), pnl.total_today, '₹');
@@ -818,23 +894,130 @@ async function loadWatchlistTab() {
   await Promise.all([loadWatchlist(), loadSelectionStatus()]);
 }
 
+const DECISION_BADGE = {
+  promoted: ['good', 'Promoted'],
+  active: ['good', 'Active'],
+  failed_liquidity: ['warning', 'Failed liquidity'],
+  failed_volatility: ['warning', 'Failed volatility'],
+  passed_filter_no_signal: ['muted', 'No signal'],
+  outranked: ['muted', 'Outranked'],
+  demoted: ['serious', 'Demoted'],
+  token_unresolved: ['critical', 'Unresolved'],
+  no_market_data: ['critical', 'No data'],
+};
+
+let watchlistThresholds = {};
+
+function renderWatchlistDetail(row) {
+  // Gate on last_decision, NOT last_screened_at: a row can have a perfectly
+  // good reason recorded (e.g. "token_unresolved") without last_avg_volume
+  // ever being populated. Only show the generic "not screened" message when
+  // there's truly nothing recorded yet.
+  if (!row.last_decision) {
+    return '<div class="note" style="margin:4px 0 0">Not screened yet — either Auto-selection is off, or a screening cycle hasn\'t reached this symbol yet (it may be waiting for a free concurrency slot).</div>';
+  }
+
+  const t = watchlistThresholds;
+  const hasMetrics = row.last_avg_volume !== null && row.last_atr_pct !== null;
+  let metricsHtml = '';
+  if (hasMetrics) {
+    const avgVolOk = row.last_avg_volume >= t.min_avg_volume;
+    const atrOk = row.last_atr_pct >= t.min_atr_pct;
+    metricsHtml = `
+      <div class="grid" style="margin-top:8px">
+        <div>
+          <div class="note" style="margin:0">AVG DAILY VOLUME (${t.liquidity_lookback_days}d)</div>
+          <div class="${avgVolOk ? 'pos' : 'neg'}">${fmt(row.last_avg_volume)} ${avgVolOk ? '≥' : '<'} ${fmt(t.min_avg_volume)} required</div>
+        </div>
+        <div>
+          <div class="note" style="margin:0">ATR % (${t.atr_period}d)</div>
+          <div class="${atrOk ? 'pos' : 'neg'}">${fmt(row.last_atr_pct)}% ${atrOk ? '≥' : '<'} ${fmt(t.min_atr_pct)}% required</div>
+        </div>
+      </div>`;
+  }
+  const lastScreenedHtml = row.last_screened_at
+    ? `<div class="note">Last screened: ${formatIstDateTime(row.last_screened_at)}</div>`
+    : '<div class="note">Not individually screened this cycle.</div>';
+
+  return `
+    <div style="padding:6px 0 2px">
+      <div class="note" style="margin-top:0"><strong>${row.last_decision_detail || ''}</strong></div>
+      ${metricsHtml}
+      ${lastScreenedHtml}
+    </div>`;
+}
+
+// Row IDs whose Details panel is currently open, tracked across
+// loadWatchlist()'s periodic 5s refresh so a background reload never
+// force-closes something the user has open (the bug: the table used to be
+// rebuilt from scratch every refresh, always resetting each detail row to
+// hidden regardless of what the user was doing with it).
+const openWatchlistDetailIds = new Set();
+const _watchlistHoverCloseTimers = {};
+
+function toggleWatchlistDetails(id) {
+  const el = document.getElementById(`watchlist-details-${id}`);
+  if (!el) return;
+  const nowOpen = el.style.display === 'none';
+  el.style.display = nowOpen ? 'table-row' : 'none';
+  if (nowOpen) openWatchlistDetailIds.add(id);
+  else openWatchlistDetailIds.delete(id);
+}
+
+function _cancelWatchlistHoverClose(id) {
+  const timer = _watchlistHoverCloseTimers[id];
+  if (timer) {
+    clearTimeout(timer);
+    delete _watchlistHoverCloseTimers[id];
+  }
+}
+
+function _scheduleWatchlistHoverClose(id) {
+  _cancelWatchlistHoverClose(id);
+  _watchlistHoverCloseTimers[id] = setTimeout(() => {
+    const el = document.getElementById(`watchlist-details-${id}`);
+    if (el) el.style.display = 'none';
+    openWatchlistDetailIds.delete(id);
+    delete _watchlistHoverCloseTimers[id];
+  }, 150); // grace period so moving from the main row into the detail row below it doesn't flicker-close
+}
+
 async function loadWatchlist() {
   const response = await fetch('/api/watchlist');
   const body = await response.json();
   const rows = body.watchlist;
+  watchlistThresholds = body.thresholds || {};
 
   const tbody = document.querySelector('#watchlist-table tbody');
   const firstTime = firstPopulation('watchlist-table', rows);
   tbody.innerHTML = '';
   document.getElementById('watchlist-empty').style.display = rows.length ? 'none' : 'block';
   for (const row of rows) {
+    const [level, label] = DECISION_BADGE[row.last_decision] || ['muted', 'Not screened'];
+
     const tr = document.createElement('tr');
     if (firstTime) tr.classList.add('row-in');
     tr.innerHTML = `<td>${row.tradingsymbol}</td><td>${row.exchange}</td><td>${row.source}</td>
       <td>${row.enabled ? 'yes' : 'no'}</td><td>${row.active ? 'yes' : 'no'}</td>
+      <td><span class="badge ${level}"><span class="dot"></span>${label}</span></td>
       <td><button onclick="toggleWatchlistRow(${row.id})">${row.enabled ? 'Disable' : 'Enable'}</button>
+      <button onclick="toggleWatchlistDetails(${row.id})">Details</button>
       <button class="danger" onclick="deleteWatchlistRow(${row.id})">Remove</button></td>`;
     tbody.appendChild(tr);
+
+    const detailRow = document.createElement('tr');
+    detailRow.id = `watchlist-details-${row.id}`;
+    detailRow.style.display = openWatchlistDetailIds.has(row.id) ? 'table-row' : 'none';
+    detailRow.innerHTML = `<td colspan="7">${renderWatchlistDetail(row)}</td>`;
+    tbody.appendChild(detailRow);
+
+    // Hover-based auto-close: stays open while the cursor is over either
+    // row, closes shortly after it leaves both. Clicking Details again
+    // (toggleWatchlistDetails) still closes it immediately regardless.
+    for (const el of [tr, detailRow]) {
+      el.addEventListener('mouseenter', () => _cancelWatchlistHoverClose(row.id));
+      el.addEventListener('mouseleave', () => _scheduleWatchlistHoverClose(row.id));
+    }
   }
 }
 
@@ -859,7 +1042,7 @@ async function loadSelectionStatus() {
   for (const row of body.active) {
     const tr = document.createElement('tr');
     if (firstTime) tr.classList.add('row-in');
-    tr.innerHTML = `<td>${row.tradingsymbol}</td><td>${new Date(row.promoted_at).toLocaleString()}</td>
+    tr.innerHTML = `<td>${row.tradingsymbol}</td><td>${formatIstDateTime(row.promoted_at)}</td>
       <td>${row.promoted_by_strategy}</td><td>${fmt(row.last_avg_volume)}</td><td>${fmt(row.last_atr_pct)}</td>
       <td>${row.has_open_position ? 'yes' : 'no'}</td>`;
     tbody.appendChild(tr);
@@ -867,7 +1050,7 @@ async function loadSelectionStatus() {
 
   const lastCycleNote = document.getElementById('last-cycle-note');
   lastCycleNote.textContent = body.last_cycle
-    ? `Last screening cycle at ${new Date(body.last_cycle.created_at).toLocaleString()}: ${body.last_cycle.message}`
+    ? `Last screening cycle at ${formatIstDateTime(body.last_cycle.created_at)}: ${body.last_cycle.message}`
     : 'No screening cycle has run yet.';
 }
 
@@ -935,6 +1118,17 @@ async function populateDefaults() {
   const response = await fetch('/api/watchlist/populate-defaults', {method: 'POST'});
   const body = await response.json();
   status.textContent = `Added ${body.added.length} symbol(s), ${body.skipped} already on the watchlist.`;
+  loadWatchlist();
+}
+
+async function removeAllWatchlistSymbols() {
+  if (!confirm('Remove every symbol from the watchlist? Currently active instruments will be skipped, not removed.')) return;
+  const status = document.getElementById('watchlist-status');
+  const response = await fetch('/api/watchlist', {method: 'DELETE'});
+  const body = await response.json();
+  status.textContent = body.skipped_active > 0
+    ? `Removed ${body.deleted} symbol(s); ${body.skipped_active} currently active symbol(s) were kept.`
+    : `Removed ${body.deleted} symbol(s).`;
   loadWatchlist();
 }
 

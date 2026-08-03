@@ -100,6 +100,56 @@ def test_delete_refuses_a_currently_active_instrument():
         assert response.status_code == 400
 
 
+def test_delete_all_watchlist_instruments():
+    with _client() as client:
+        client.post("/api/watchlist", json={"tradingsymbol": "TCS"})
+        client.post("/api/watchlist", json={"tradingsymbol": "INFY"})
+        client.post("/api/watchlist", json={"tradingsymbol": "WIPRO"})
+
+        response = client.delete("/api/watchlist")
+        assert response.status_code == 200
+        assert response.json() == {"deleted": 3, "skipped_active": 0}
+        assert client.get("/api/watchlist").json()["watchlist"] == []
+
+
+def test_delete_all_is_a_noop_on_an_empty_watchlist():
+    with _client() as client:
+        response = client.delete("/api/watchlist")
+        assert response.status_code == 200
+        assert response.json() == {"deleted": 0, "skipped_active": 0}
+
+
+def test_delete_all_skips_currently_active_instruments():
+    from app.persistence import db as db_module
+    from app.persistence.models import ActiveInstrument, WatchlistInstrument
+
+    with _client() as client:
+        added_active = client.post("/api/watchlist", json={"tradingsymbol": "HDFCBANK"}).json()
+        client.post("/api/watchlist", json={"tradingsymbol": "TCS"})
+
+        with db_module.get_session() as session:
+            row = session.get(WatchlistInstrument, added_active["id"])
+            row.instrument_token = 555
+            session.add(row)
+            session.add(
+                ActiveInstrument(
+                    instrument_token=555,
+                    tradingsymbol="HDFCBANK",
+                    exchange="NSE",
+                    promoted_by_strategy="ema_crossover",
+                )
+            )
+            session.commit()
+
+        response = client.delete("/api/watchlist")
+        assert response.status_code == 200
+        assert response.json() == {"deleted": 1, "skipped_active": 1}
+
+        remaining = client.get("/api/watchlist").json()["watchlist"]
+        assert len(remaining) == 1
+        assert remaining[0]["tradingsymbol"] == "HDFCBANK"
+
+
 def test_populate_defaults_is_idempotent():
     from app.selection.default_watchlist import NIFTY50_SYMBOLS
 
@@ -114,6 +164,27 @@ def test_populate_defaults_is_idempotent():
 
         listing = client.get("/api/watchlist").json()["watchlist"]
         assert len(listing) == len(NIFTY50_SYMBOLS)  # no duplicates
+
+
+def test_watchlist_response_includes_current_thresholds():
+    with _client() as client:
+        body = client.get("/api/watchlist").json()
+        assert body["thresholds"] == {
+            "min_avg_volume": 500000.0,
+            "min_atr_pct": 1.0,
+            "liquidity_lookback_days": 20,
+            "atr_period": 14,
+        }
+
+
+def test_watchlist_row_includes_diagnostic_fields():
+    with _client() as client:
+        row = client.post("/api/watchlist", json={"tradingsymbol": "RELIANCE"}).json()
+        assert row["last_screened_at"] is None
+        assert row["last_avg_volume"] is None
+        assert row["last_atr_pct"] is None
+        assert row["last_decision"] is None
+        assert row["last_decision_detail"] is None
 
 
 def test_selection_status_shape_with_nothing_configured():

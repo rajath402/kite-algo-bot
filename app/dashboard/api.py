@@ -302,13 +302,22 @@ class WatchlistAdd(BaseModel):
 @router.get("/api/watchlist")
 def get_watchlist() -> dict:
     with get_session() as session:
+        config = get_runtime_config(session)
         rows = session.exec(select(WatchlistInstrument)).all()
         active_tokens = {row.instrument_token for row in session.exec(select(ActiveInstrument)).all()}
         return {
             "watchlist": [
                 {**row.model_dump(), "active": row.instrument_token in active_tokens}
                 for row in rows
-            ]
+            ],
+            # Current thresholds, so the dashboard's per-symbol "Details"
+            # panel can render "320,450 < 500,000" without a second fetch.
+            "thresholds": {
+                "min_avg_volume": config.watchlist_min_avg_volume,
+                "min_atr_pct": config.watchlist_min_atr_pct,
+                "liquidity_lookback_days": config.watchlist_liquidity_lookback_days,
+                "atr_period": config.watchlist_atr_period,
+            },
         }
 
 
@@ -358,6 +367,26 @@ def delete_watchlist_instrument(watchlist_id: int) -> dict:
         session.delete(row)
         session.commit()
         return {"deleted": True}
+
+
+@router.delete("/api/watchlist")
+def delete_all_watchlist_instruments() -> dict:
+    """Bulk remove — skips (never deletes) any symbol that's currently
+    active, same guardrail as the single-row delete above, just applied in
+    bulk rather than failing the whole request over one active symbol."""
+    with get_session() as session:
+        active_tokens = {row.instrument_token for row in session.exec(select(ActiveInstrument)).all()}
+        rows = session.exec(select(WatchlistInstrument)).all()
+        deleted = 0
+        skipped_active = 0
+        for row in rows:
+            if row.instrument_token is not None and row.instrument_token in active_tokens:
+                skipped_active += 1
+                continue
+            session.delete(row)
+            deleted += 1
+        session.commit()
+        return {"deleted": deleted, "skipped_active": skipped_active}
 
 
 @router.post("/api/watchlist/populate-defaults")
