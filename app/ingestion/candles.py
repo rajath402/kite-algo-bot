@@ -46,13 +46,22 @@ def candles_from_kite_rows(rows: list[dict], instrument_token: int, timeframe: t
     response identically. Row shape: row["date"] plus open/high/low/close,
     row.get("volume", 0). end_time is synthesized as row["date"] + timeframe
     since Kite's historical_data() doesn't return one.
+
+    Kite's REST historical-data response is parsed by the SDK into
+    timezone-AWARE datetimes (IST offset attached), while live ticks
+    (KiteTicker) arrive as naive datetimes (see normalize_tick in
+    app/ingestion/ticker.py). Stripping tzinfo here keeps every Candle's
+    start_time/end_time consistently naive throughout the app — otherwise
+    comparing a historical-seeded candle against a naive one (e.g.
+    app/strategy/orb.py's opening-range window check) raises TypeError:
+    can't compare offset-naive and offset-aware datetimes.
     """
     return [
         Candle(
             instrument_token=instrument_token,
             timeframe=timeframe,
-            start_time=row["date"],
-            end_time=row["date"] + timeframe,
+            start_time=row["date"].replace(tzinfo=None),
+            end_time=row["date"].replace(tzinfo=None) + timeframe,
             open=row["open"],
             high=row["high"],
             low=row["low"],

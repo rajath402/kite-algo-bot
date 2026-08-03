@@ -54,4 +54,11 @@ def _isolated_env(tmp_path, monkeypatch):
 
     importlib.reload(main_module)
 
+    # app.broker.rate_limit's pacing clock is module-level state and must
+    # never leak timing between tests — reset rather than reload, since
+    # other modules already hold direct `from X import Y` references to it.
+    import app.broker.rate_limit as rate_limit_module
+
+    rate_limit_module.reset()
+
     yield

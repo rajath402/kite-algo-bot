@@ -8,6 +8,7 @@ that knows the current access_token.
 from kiteconnect import KiteConnect
 
 from app.broker.auth import AuthError, load_access_token
+from app.broker.rate_limit import paced_call
 from app.config import settings
 
 _kite: KiteConnect | None = None
@@ -47,7 +48,7 @@ def resolve_instrument_token(kite, tradingsymbol: str, exchange: str) -> int:
     app/runner.py (the configured single instrument) and
     app/selection/selector.py (resolving a watchlist candidate's token)."""
     key = f"{exchange}:{tradingsymbol}"
-    quote = kite.ltp(key)
+    quote = paced_call(kite.ltp, key)
     if key not in quote:
         raise RuntimeError(f"Kite returned no data for {key} — check tradingsymbol/exchange in RuntimeConfig")
     return quote[key]["instrument_token"]

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from app.ingestion.candles import CandleAggregator, CandleStore, Tick, candles_from_kite_rows
 
@@ -112,3 +112,23 @@ def test_candles_from_kite_rows_defaults_missing_volume_to_zero():
     candles = candles_from_kite_rows(rows, instrument_token=111, timeframe=ONE_MIN)
 
     assert candles[0].volume == 0
+
+
+def test_candles_from_kite_rows_strips_timezone_awareness():
+    """Kite's real historical_data() response parses each row's date into a
+    timezone-AWARE datetime (IST offset attached), while live ticks arrive
+    naive (see app/ingestion/ticker.py::normalize_tick). Mixing the two
+    raises TypeError the moment anything compares them (e.g.
+    app/strategy/orb.py's opening-range window check) — candles_from_kite_rows
+    must strip tzinfo so every Candle stays consistently naive."""
+    ist = timezone(timedelta(hours=5, minutes=30))
+    rows = [
+        {"date": datetime(2026, 7, 1, 9, 15, tzinfo=ist), "open": 100.0, "high": 101.0, "low": 99.5, "close": 100.5, "volume": 5000},
+    ]
+
+    candles = candles_from_kite_rows(rows, instrument_token=111, timeframe=ONE_MIN)
+
+    assert candles[0].start_time.tzinfo is None
+    assert candles[0].end_time.tzinfo is None
+    # the wall-clock values themselves are preserved, only the tz marker is dropped
+    assert candles[0].start_time == datetime(2026, 7, 1, 9, 15)
