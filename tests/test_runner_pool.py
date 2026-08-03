@@ -1,3 +1,4 @@
+import time
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -221,3 +222,147 @@ def test_apply_selection_decision_demotes_by_removing_the_engine():
 
     assert 111 not in pool.engines
     assert pool.ingestor.unsubscribed == [111]
+
+
+# --- _periodic_selection_poll / _run_selection_cycle -----------------------
+
+
+def _reset_selection_poll_state():
+    import app.runner as runner_module
+
+    runner_module._last_selection_run_monotonic = None
+    runner_module._selection_cycle_in_progress = False
+
+
+@pytest.mark.asyncio
+async def test_periodic_selection_poll_is_a_noop_when_auto_select_disabled():
+    import app.runner as runner_module
+    from app.persistence import db as db_module
+
+    db_module.init_db()  # auto_select_enabled defaults to False
+    _reset_selection_poll_state()
+
+    with patch("app.runner._run_selection_cycle") as mock_cycle:
+        await runner_module._periodic_selection_poll(pool=object())
+
+    mock_cycle.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_periodic_selection_poll_skips_if_the_screening_interval_has_not_elapsed():
+    import app.runner as runner_module
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        config.auto_select_enabled = True
+        config.screening_interval_seconds = 999999  # effectively "not yet"
+        session.add(config)
+        session.commit()
+
+    _reset_selection_poll_state()
+    runner_module._last_selection_run_monotonic = time.monotonic()
+
+    with patch("app.runner._run_selection_cycle") as mock_cycle:
+        await runner_module._periodic_selection_poll(pool=object())
+
+    mock_cycle.assert_not_called()
+    _reset_selection_poll_state()
+
+
+@pytest.mark.asyncio
+async def test_periodic_selection_poll_guards_against_overlapping_cycles():
+    import app.runner as runner_module
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        config.auto_select_enabled = True
+        session.add(config)
+        session.commit()
+
+    _reset_selection_poll_state()
+    runner_module._selection_cycle_in_progress = True  # simulate a cycle already running
+
+    with patch("app.runner._run_selection_cycle") as mock_cycle:
+        await runner_module._periodic_selection_poll(pool=object())
+
+    mock_cycle.assert_not_called()
+    _reset_selection_poll_state()
+
+
+@pytest.mark.asyncio
+async def test_periodic_selection_poll_runs_the_cycle_off_the_event_loop_and_applies_the_result():
+    import app.runner as runner_module
+    from app.persistence import db as db_module
+    from app.runner import EnginePool
+    from app.selection.selector import SelectionDecision
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        config.auto_select_enabled = True
+        config.screening_interval_seconds = 1
+        session.add(config)
+        session.commit()
+
+    _reset_selection_poll_state()
+    pool = EnginePool(_FakeIngestor(), risk_gate=object())
+
+    with (
+        patch("app.runner._run_selection_cycle", return_value=(SelectionDecision(), 1, 5)) as mock_cycle,
+        patch("app.runner._apply_selection_decision") as mock_apply,
+    ):
+        await runner_module._periodic_selection_poll(pool)
+
+    mock_cycle.assert_called_once()
+    mock_apply.assert_called_once()
+    assert runner_module._selection_cycle_in_progress is False  # guard released after completion
+    _reset_selection_poll_state()
+
+
+def test_run_selection_cycle_returns_none_when_kite_unavailable():
+    from app.persistence import db as db_module
+    from app.runner import _run_selection_cycle
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        config.auto_select_enabled = True
+        session.add(config)
+        session.commit()
+
+    with patch("app.broker.kite_client.get_kite", side_effect=Exception("not authenticated")):
+        result = _run_selection_cycle(active_tokens=set())
+
+    assert result is None
+
+
+def test_run_selection_cycle_returns_decision_and_config_snapshot():
+    from app.persistence import db as db_module
+    from app.runner import _run_selection_cycle
+    from app.selection.selector import SelectionDecision
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        config.auto_select_enabled = True
+        config.lot_size = 5
+        config.bar_timeframe_minutes = 10
+        session.add(config)
+        session.commit()
+
+    with (
+        patch("app.broker.kite_client.get_kite", return_value=MagicMock()),
+        patch("app.selection.selector.evaluate_watchlist", return_value=SelectionDecision()) as mock_evaluate,
+    ):
+        result = _run_selection_cycle(active_tokens={111})
+
+    assert result is not None
+    decision, lot_size, bar_timeframe_minutes = result
+    assert decision == SelectionDecision()
+    assert lot_size == 5
+    assert bar_timeframe_minutes == 10
+    mock_evaluate.assert_called_once()

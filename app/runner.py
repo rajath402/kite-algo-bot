@@ -59,6 +59,7 @@ _loop: Optional[asyncio.AbstractEventLoop] = None
 _auth_refreshed_event: Optional[asyncio.Event] = None
 _last_mismatch_signature: Optional[tuple] = None
 _last_selection_run_monotonic: Optional[float] = None
+_background_tasks: set = set()  # keeps fire-and-forget tasks alive until done — see asyncio docs on task GC
 
 
 class EnginePool:
@@ -180,17 +181,31 @@ def _periodic_reconciliation_poll() -> None:
             alert_reconciliation_mismatch(result.mismatches, urgent=False)
 
 
-def _periodic_selection_poll(pool) -> None:
+_selection_cycle_in_progress = False
+
+
+async def _periodic_selection_poll(pool) -> None:
     """No-op unless auto_select_enabled, and even then only actually
     re-screens once config.screening_interval_seconds has elapsed since the
     last run — called every RECONCILIATION_POLL_SECONDS tick from
     _run_pipeline, same as the reconciliation poll, but with its own slower
     internal cadence read fresh from the DB each time so a dashboard change
-    takes effect on the very next check, no restart needed."""
-    global _last_selection_run_monotonic
-    from app.broker.kite_client import get_kite
+    takes effect on the very next check, no restart needed.
+
+    The actual screening (evaluate_watchlist) makes many sequential
+    kite.historical_data()/kite.ltp() calls — potentially slow, and subject
+    to Kite's rate limits. It runs via asyncio.to_thread() so a slow or
+    rate-limited Kite response can never freeze the event loop (dashboard,
+    WebSocket, tick processing all keep working while it waits/backs off).
+    _selection_cycle_in_progress guards against a cycle still running (e.g.
+    mid-backoff) when the next one would otherwise be due — two cycles must
+    never run concurrently, since evaluate_watchlist mutates DB rows and
+    the applied decision mutates the shared EnginePool."""
+    global _last_selection_run_monotonic, _selection_cycle_in_progress
     from app.persistence.db import get_runtime_config, get_session
-    from app.selection.selector import evaluate_watchlist
+
+    if _selection_cycle_in_progress:
+        return
 
     with get_session() as session:
         config = get_runtime_config(session)
@@ -205,23 +220,45 @@ def _periodic_selection_poll(pool) -> None:
             return
         _last_selection_run_monotonic = now
 
-        try:
-            kite = get_kite()
-        except Exception:
-            logger.exception("Selection poll: could not get a Kite client")
-            return
+    active_tokens = set(pool.engines.keys())  # snapshot on the main thread before handing off
 
-        active_tokens = set(pool.engines.keys())
+    _selection_cycle_in_progress = True
+    try:
+        result = await asyncio.to_thread(_run_selection_cycle, active_tokens)
+    finally:
+        _selection_cycle_in_progress = False
+
+    if result is None:
+        return
+    decision, lot_size, bar_timeframe_minutes = result
+    _apply_selection_decision(pool, decision, lot_size, bar_timeframe_minutes)
+
+
+def _run_selection_cycle(active_tokens: set[int]):
+    """Runs entirely in a worker thread (via asyncio.to_thread) — opens its
+    own DB session rather than sharing one across threads (SQLite
+    connections aren't safe to use from a thread other than the one that
+    created them)."""
+    from app.broker.kite_client import get_kite
+    from app.persistence.db import get_runtime_config, get_session
+    from app.selection.selector import evaluate_watchlist
+
+    try:
+        kite = get_kite()
+    except Exception:
+        logger.exception("Selection poll: could not get a Kite client")
+        return None
+
+    with get_session() as session:
+        config = get_runtime_config(session)
+        if not config.auto_select_enabled:  # could have flipped off since the gating check
+            return None
         try:
             decision = evaluate_watchlist(session, kite, config, active_tokens)
         except Exception:
             logger.exception("Selection poll failed")
-            return
-
-        lot_size = config.lot_size
-        bar_timeframe_minutes = config.bar_timeframe_minutes
-
-    _apply_selection_decision(pool, decision, lot_size, bar_timeframe_minutes)
+            return None
+        return decision, config.lot_size, config.bar_timeframe_minutes
 
 
 def _apply_selection_decision(pool, decision, lot_size: int, bar_timeframe_minutes: int) -> None:
@@ -367,7 +404,14 @@ async def _run_pipeline(pool: EnginePool) -> None:
         if now - last_poll >= RECONCILIATION_POLL_SECONDS:
             last_poll = now
             _periodic_reconciliation_poll()
-            _periodic_selection_poll(pool)
+            # Scheduled as an independent task rather than awaited here —
+            # otherwise this loop's own tick dispatch would stall for the
+            # duration of a slow/backing-off screening cycle. The
+            # in-progress guard inside _periodic_selection_poll still
+            # prevents two cycles from ever overlapping.
+            task = asyncio.create_task(_periodic_selection_poll(pool))
+            _background_tasks.add(task)
+            task.add_done_callback(_background_tasks.discard)
 
 
 async def _pipeline_cycle(build_pipeline=_build_pipeline, run_pipeline=_run_pipeline) -> None:
