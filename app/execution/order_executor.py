@@ -13,6 +13,7 @@ retry a real order.
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -63,6 +64,8 @@ class OrderExecutor:
         fill_time: datetime,
         stop_loss: Optional[float] = None,
         target: Optional[float] = None,
+        reason: Optional[str] = None,
+        entry_context: Optional[dict] = None,
     ) -> Optional[Position]:
         """Returns None (no Position created) if the order did not actually
         go through — a live order failure must never be recorded as an open
@@ -86,6 +89,8 @@ class OrderExecutor:
             entry_time=fill_time,
             stop_loss=stop_loss,
             target=target,
+            entry_reason=reason,
+            entry_context=json.dumps(entry_context) if entry_context is not None else None,
         )
         session.add(position)
         session.commit()
@@ -100,6 +105,7 @@ class OrderExecutor:
         mode: TradingMode,
         exit_price: float,
         exit_time: datetime,
+        reason: Optional[str] = None,
     ) -> Optional[Position]:
         """Returns None (position left untouched, still OPEN) if the closing
         order did not actually go through."""
@@ -128,6 +134,7 @@ class OrderExecutor:
         position.gross_pnl = closed.gross_pnl
         position.costs = closed.costs
         position.net_pnl = closed.net_pnl
+        position.exit_reason = reason
         session.add(position)
         session.commit()
         session.refresh(position)
@@ -172,6 +179,7 @@ class OrderExecutor:
 
     def _place_live_order(self, session: Session, intent: OrderIntent, request: OrderRequest) -> None:
         kite = get_kite()
+        started = time.monotonic()
         try:
             kite_order_id = kite.place_order(
                 variety=kite.VARIETY_REGULAR,
@@ -188,6 +196,7 @@ class OrderExecutor:
         except Exception as exc:  # ambiguous: did it reach the exchange or not?
             self._reconcile_ambiguous_order(session, intent, str(exc))
             return
+        intent.broker_latency_ms = (time.monotonic() - started) * 1000
 
         self._mark_confirmed(session, intent, kite_order_id=kite_order_id)
         session.add(

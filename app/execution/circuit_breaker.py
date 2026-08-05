@@ -112,7 +112,8 @@ def _trip(session, config, total_pnl_today, open_positions, stale_position_count
             product="MIS",
         )
         closed = executor.close_position(
-            session, position_row, request, mode=config.trading_mode, exit_price=exit_price, exit_time=as_of
+            session, position_row, request, mode=config.trading_mode, exit_price=exit_price, exit_time=as_of,
+            reason="circuit breaker tripped",
         )
         if closed is not None:
             alert_trade_exit(position_row.strategy_name, position_row.tradingsymbol, closed.net_pnl or 0.0)

@@ -24,12 +24,28 @@ logger = logging.getLogger(__name__)
 
 
 def normalize_tick(raw: dict) -> Tick:
-    """Converts one of KiteTicker's on_ticks() dicts into our Tick type."""
-    timestamp = raw.get("last_trade_time") or raw.get("timestamp") or datetime.utcnow()
+    """Converts one of KiteTicker's on_ticks() dicts into our Tick type.
+
+    Deliberately timestamps every tick with our own datetime.utcnow() at
+    receipt, ignoring Kite's own last_trade_time/exchange_timestamp fields
+    entirely — the kiteconnect SDK builds those with datetime.fromtimestamp()
+    (see kiteconnect/ticker.py's _parse_binary), which converts to the
+    RUNNING PROCESS's local system timezone, not a fixed one. On a machine
+    whose system tz is IST (as this app's own deployment is), that naive
+    datetime IS IST wall-clock, not UTC — but every other internal
+    timestamp in this app is genuinely UTC (datetime.utcnow()), so trusting
+    it here silently mixed an IST-labeled-as-UTC value into candles'
+    start_time/end_time and, from there, Position.entry_time/exit_time.
+    The dashboard's IST display (already correctly assuming UTC-naive
+    input) then added another +5:30 on top of a value that was already
+    IST, showing positions opened/closed hours in the future. Candle
+    bucketing only needs receipt-time granularity (network latency is
+    negligible at 1+ minute bar sizes), so there's no accuracy lost by
+    dropping Kite's ambiguous value outright."""
     return Tick(
         instrument_token=raw["instrument_token"],
         last_price=raw["last_price"],
-        timestamp=timestamp,
+        timestamp=datetime.utcnow(),
         volume_traded=raw.get("volume_traded", raw.get("volume", 0)),
     )
 

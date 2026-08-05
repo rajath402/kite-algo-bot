@@ -309,15 +309,17 @@ async def test_build_and_run_pipeline_feeds_ticks_into_engine_and_creates_positi
 
         closes = [100, 100, 100, 100, 100, 101, 103, 106, 110, 115, 120, 118, 112, 104, 96, 90, 90]
         base_time = datetime(2026, 7, 31, 9, 15)
-        for i, price in enumerate(closes):
-            raw = {
-                "instrument_token": 111,
-                "last_price": price,
-                "last_trade_time": base_time + timedelta(minutes=i),
-                "volume_traded": 1000 * (i + 1),
-            }
-            ingestor.ticker.on_ticks(ingestor.ticker, [raw])
-            await asyncio.sleep(0.01)
+        # normalize_tick() stamps every tick with its own receipt-time
+        # datetime.utcnow() rather than Kite's last_trade_time (see
+        # app/ingestion/ticker.py) — mock it to advance a minute per tick so
+        # bars actually close, exactly as the previously-injected
+        # last_trade_time field used to drive bucketing.
+        with patch("app.ingestion.ticker.datetime") as mock_datetime:
+            mock_datetime.utcnow.side_effect = [base_time + timedelta(minutes=i) for i in range(len(closes))]
+            for i, price in enumerate(closes):
+                raw = {"instrument_token": 111, "last_price": price, "volume_traded": 1000 * (i + 1)}
+                ingestor.ticker.on_ticks(ingestor.ticker, [raw])
+                await asyncio.sleep(0.01)
 
         runner_module._auth_refreshed_event.set()
         await asyncio.wait_for(run_task, timeout=2.0)

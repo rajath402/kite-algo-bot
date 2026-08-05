@@ -13,13 +13,15 @@ BASE_ARGS = [
 
 
 def test_strategy_choices_include_all_registry_names_plus_all():
-    from app.strategy.registry import AVAILABLE_STRATEGIES
+    from app.strategy.registry import AVAILABLE_FUTURES_STRATEGIES, AVAILABLE_STRATEGIES
     from backtesting.cli import _build_parser
 
     parser = _build_parser()
     strategy_action = next(a for a in parser._actions if a.dest == "strategy")
 
-    assert set(strategy_action.choices) == set(AVAILABLE_STRATEGIES.keys()) | {"all"}
+    assert set(strategy_action.choices) == (
+        set(AVAILABLE_STRATEGIES.keys()) | set(AVAILABLE_FUTURES_STRATEGIES.keys()) | {"all"}
+    )
 
 
 def test_timeframe_rejects_unsupported_value():

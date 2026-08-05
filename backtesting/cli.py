@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timedelta
 
 from app.config import InstrumentMode
-from app.strategy.registry import AVAILABLE_STRATEGIES
+from app.strategy.registry import AVAILABLE_FUTURES_STRATEGIES, AVAILABLE_STRATEGIES
 from backtesting.data_sources import TIMEFRAME_TO_KITE_INTERVAL, CSVDataSource, DataSource, KiteHistoricalDataSource
 from backtesting.results import BacktestSummary
 from backtesting.runner import run_backtest
@@ -39,7 +39,13 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--to", required=True, dest="to_date", type=_parse_date)
     parser.add_argument("--timeframe", required=True, type=int, choices=SUPPORTED_TIMEFRAME_MINUTES, help="minutes")
     parser.add_argument("--source", required=True, help="csv:<path> or kite")
-    parser.add_argument("--strategy", default="all", choices=[*sorted(AVAILABLE_STRATEGIES.keys()), "all"])
+    # Union of every registry's names here — the actual name<->instrument_mode
+    # match is enforced by run_backtest() (via app.strategy.registry's two
+    # separate registries), so an invalid combination like
+    # "--strategy futures_orb --instrument-mode equity_intraday" still fails
+    # clearly, just a little later (at run_backtest(), not argparse).
+    all_strategy_names = sorted({*AVAILABLE_STRATEGIES.keys(), *AVAILABLE_FUTURES_STRATEGIES.keys()})
+    parser.add_argument("--strategy", default="all", choices=[*all_strategy_names, "all"])
     parser.add_argument("--instrument-mode", default="equity_intraday", choices=[m.value for m in InstrumentMode])
     parser.add_argument("--instrument-token", type=int, default=None, help="skips symbol->token lookup for --source kite")
     parser.add_argument("--lot-size", type=int, default=1)

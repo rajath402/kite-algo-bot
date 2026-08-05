@@ -72,6 +72,7 @@ class RiskGate:
         limits: RiskLimits,
         open_positions: list[OpenPositionInfo],
         lot_size: int = 1,
+        risk_per_trade_pct: Optional[float] = None,
     ) -> RiskDecision:
         if signal.action == SignalAction.HOLD:
             return RiskDecision(approved=False, reason="HOLD signal — nothing to do")
@@ -93,9 +94,41 @@ class RiskGate:
         if price <= 0:
             return RiskDecision(approved=False, reason="invalid price for sizing")
 
-        quantity = min(signal.quantity, int(limits.max_capital_per_trade // price))
-        if quantity <= 0:
-            return RiskDecision(approved=False, reason="per-trade capital cap allows zero quantity at this price")
+        # signal.quantity is the number of LOTS a strategy wants (1 for equity,
+        # where lot_size is always 1, so this is a no-op there — but for F&O
+        # a strategy's default_quantity is a small, contract-agnostic "how many
+        # lots" preference, e.g. 1, regardless of whether that lot happens to
+        # be 50 units or 15). Converting to raw units up front is what makes
+        # the capital caps below actually compare against real notional value,
+        # and what makes the final lot-alignment step meaningful rather than
+        # discarding the entire request whenever it's smaller than one lot.
+        requested_units = signal.quantity * lot_size
+
+        # Opt-in risk-based sizing (risk_per_trade_pct + a signal with a
+        # stop-loss) is an ALTERNATIVE to the flat max_capital_per_trade cap,
+        # not merely a further shrink on top of it -- sized purely from the
+        # stop-loss distance against allocated capital, deliberately
+        # ignoring both requested_units (a strategy's default_quantity, e.g.
+        # equity's hardcoded 1, was never meant to be the real position-size
+        # ceiling) and the flat per-trade rupee cap (which zeroes out any
+        # F&O trade whose price/lot notional exceeds it, regardless of how
+        # well-managed the actual risk is via the stop-loss). Real capital
+        # headroom, max_concurrent_positions, and lot-size rounding below
+        # still bound the final size either way. None (the default -- no
+        # caller passes this yet) or a signal with no stop_loss falls
+        # through to today's exact capital-cap-only sizing.
+        if risk_per_trade_pct is not None and signal.stop_loss is not None:
+            stop_distance = abs(price - signal.stop_loss)
+            if stop_distance <= 0:
+                return RiskDecision(approved=False, reason="risk-based sizing requires a stop-loss distinct from the entry price")
+            risk_budget = limits.max_capital_allocated * risk_per_trade_pct
+            quantity = int(risk_budget // stop_distance)
+            if quantity <= 0:
+                return RiskDecision(approved=False, reason="risk-based sizing (stop-loss distance) allows zero quantity")
+        else:
+            quantity = min(requested_units, int(limits.max_capital_per_trade // price))
+            if quantity <= 0:
+                return RiskDecision(approved=False, reason="per-trade capital cap allows zero quantity at this price")
 
         if len(open_positions) >= limits.max_concurrent_positions:
             return RiskDecision(approved=False, reason="max concurrent positions reached")

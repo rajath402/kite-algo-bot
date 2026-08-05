@@ -59,6 +59,57 @@ def test_toggle_unknown_watchlist_instrument_404s():
         assert response.status_code == 404
 
 
+def test_disabling_an_active_watchlist_row_nudges_an_immediate_selection_cycle():
+    from unittest.mock import patch
+
+    from app.persistence import db as db_module
+    from app.persistence.models import ActiveInstrument, WatchlistInstrument
+
+    with _client() as client:
+        added = client.post("/api/watchlist", json={"tradingsymbol": "HDFCBANK"}).json()
+        with db_module.get_session() as session:
+            row = session.get(WatchlistInstrument, added["id"])
+            row.instrument_token = 555
+            session.add(row)
+            session.add(ActiveInstrument(instrument_token=555, tradingsymbol="HDFCBANK", exchange="NSE", promoted_by_strategy="ema_crossover"))
+            session.commit()
+
+        with patch("app.runner.request_immediate_selection_cycle") as mock_nudge:
+            response = client.post(f"/api/watchlist/{added['id']}/toggle")
+
+        assert response.status_code == 200
+        assert response.json()["enabled"] is False
+        mock_nudge.assert_called_once()
+
+
+def test_disabling_an_inactive_watchlist_row_does_not_nudge_a_selection_cycle():
+    from unittest.mock import patch
+
+    with _client() as client:
+        added = client.post("/api/watchlist", json={"tradingsymbol": "INFY"}).json()
+
+        with patch("app.runner.request_immediate_selection_cycle") as mock_nudge:
+            response = client.post(f"/api/watchlist/{added['id']}/toggle")
+
+        assert response.status_code == 200
+        assert response.json()["enabled"] is False
+        mock_nudge.assert_not_called()
+
+
+def test_re_enabling_a_row_does_not_nudge_a_selection_cycle():
+    from unittest.mock import patch
+
+    with _client() as client:
+        added = client.post("/api/watchlist", json={"tradingsymbol": "INFY"}).json()
+        client.post(f"/api/watchlist/{added['id']}/toggle")  # off
+
+        with patch("app.runner.request_immediate_selection_cycle") as mock_nudge:
+            response = client.post(f"/api/watchlist/{added['id']}/toggle")  # back on
+
+        assert response.json()["enabled"] is True
+        mock_nudge.assert_not_called()
+
+
 def test_delete_watchlist_instrument():
     with _client() as client:
         added = client.post("/api/watchlist", json={"tradingsymbol": "WIPRO"}).json()
@@ -187,6 +238,36 @@ def test_watchlist_row_includes_diagnostic_fields():
         assert row["last_decision_detail"] is None
 
 
+def test_watchlist_row_reports_has_open_position():
+    """The watchlist's own Position label, independent of the 'active'
+    (ActiveInstrument) flag — a symbol can hold an open position from a
+    strategy while its WatchlistInstrument row is unrelated/manual."""
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with _client() as client:
+        client.post("/api/watchlist", json={"tradingsymbol": "RELIANCE"})
+        client.post("/api/watchlist", json={"tradingsymbol": "TCS"})
+
+        listing = client.get("/api/watchlist").json()["watchlist"]
+        assert {row["tradingsymbol"]: row["has_open_position"] for row in listing} == {
+            "RELIANCE": False,
+            "TCS": False,
+        }
+
+    with db_module.get_session() as session:
+        from tests.test_circuit_breaker import _open_position
+
+        _open_position(session, "RELIANCE", entry_price=100, quantity=1, last_price=100)
+
+    with _client() as client:
+        listing = client.get("/api/watchlist").json()["watchlist"]
+        assert {row["tradingsymbol"]: row["has_open_position"] for row in listing} == {
+            "RELIANCE": True,
+            "TCS": False,
+        }
+
+
 def test_selection_status_shape_with_nothing_configured():
     with _client() as client:
         response = client.get("/api/selection/status")
@@ -208,7 +289,12 @@ def test_selection_status_reports_active_instruments_and_open_position_flag():
         with db_module.get_session() as session:
             session.add(
                 ActiveInstrument(
-                    instrument_token=111, tradingsymbol="RELIANCE", exchange="NSE", promoted_by_strategy="ema_crossover"
+                    instrument_token=111,
+                    tradingsymbol="RELIANCE",
+                    exchange="NSE",
+                    promoted_by_strategy="ema_crossover",
+                    last_decision="active",
+                    last_decision_detail="ranked #1 of 3 this cycle",
                 )
             )
             session.commit()
@@ -218,3 +304,5 @@ def test_selection_status_reports_active_instruments_and_open_position_flag():
         assert len(body["active"]) == 1
         assert body["active"][0]["tradingsymbol"] == "RELIANCE"
         assert body["active"][0]["has_open_position"] is True
+        assert body["active"][0]["last_decision"] == "active"
+        assert body["active"][0]["last_decision_detail"] == "ranked #1 of 3 this cycle"

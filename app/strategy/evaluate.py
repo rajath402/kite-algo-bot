@@ -34,6 +34,6 @@ def compute_entry_signal(
     timeframe: timedelta,
     candles: list[Candle],
     open_position: Optional[OpenPosition] = None,
-) -> Signal:
+) -> tuple[Signal, MarketSnapshot]:
     snapshot = build_snapshot(indicator_engine, strategy, instrument_token, tradingsymbol, timeframe, candles)
-    return strategy.on_bar(snapshot, open_position)
+    return strategy.on_bar(snapshot, open_position), snapshot

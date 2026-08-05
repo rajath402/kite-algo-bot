@@ -9,7 +9,7 @@ from sqlalchemy import event, text
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.config import settings
-from app.persistence.models import RuntimeConfig
+from app.persistence.models import LearningCredentials, RuntimeConfig
 
 _db_path = Path(settings.database_path)
 _db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -32,6 +32,25 @@ _ADDED_COLUMNS = {
         ("watchlist_min_atr_pct", "REAL DEFAULT 1.0"),
         ("watchlist_liquidity_lookback_days", "INTEGER DEFAULT 20"),
         ("watchlist_atr_period", "INTEGER DEFAULT 14"),
+        ("stale_loss_exit_enabled", "BOOLEAN DEFAULT 1"),
+        ("stale_loss_minutes", "INTEGER DEFAULT 5"),
+        ("futures_enabled", "BOOLEAN DEFAULT 0"),
+        ("futures_rollover_days_before_expiry", "INTEGER DEFAULT 2"),
+        ("options_enabled", "BOOLEAN DEFAULT 0"),
+        ("options_strike_selection", "TEXT DEFAULT 'ATM'"),
+        ("options_strike_offset", "INTEGER DEFAULT 0"),
+        ("options_expiry_preference", "TEXT DEFAULT 'weekly'"),
+        ("options_rollover_days_before_expiry", "INTEGER DEFAULT 2"),
+        ("futures_max_capital_allocated", "REAL"),
+        ("futures_max_concurrent_positions", "INTEGER"),
+        ("options_max_capital_allocated", "REAL"),
+        ("options_max_concurrent_positions", "INTEGER"),
+        ("futures_max_holding_minutes", "INTEGER"),
+        ("options_max_holding_minutes", "INTEGER"),
+        ("futures_risk_per_trade_pct", "REAL"),
+        ("options_risk_per_trade_pct", "REAL"),
+        ("options_target_delta", "REAL DEFAULT 0.4"),
+        ("risk_per_trade_pct", "REAL"),
     ],
     "watchlistinstrument": [
         ("last_screened_at", "TIMESTAMP"),
@@ -39,6 +58,35 @@ _ADDED_COLUMNS = {
         ("last_atr_pct", "REAL"),
         ("last_decision", "TEXT"),
         ("last_decision_detail", "TEXT"),
+    ],
+    "position": [
+        ("loss_since", "TIMESTAMP"),
+        ("underlying_tradingsymbol", "TEXT"),
+        ("entry_iv", "REAL"),
+        ("entry_delta", "REAL"),
+        ("entry_gamma", "REAL"),
+        ("entry_theta", "REAL"),
+        ("entry_vega", "REAL"),
+        ("entry_reason", "TEXT"),
+        ("exit_reason", "TEXT"),
+        ("mae", "REAL"),
+        ("mfe", "REAL"),
+        ("entry_context", "TEXT"),
+    ],
+    "orderintent": [
+        ("broker_latency_ms", "REAL"),
+    ],
+    "activeinstrument": [
+        ("last_decision", "TEXT"),
+        ("last_decision_detail", "TEXT"),
+    ],
+    "futuresindexwatchlist": [
+        ("rollover_count", "INTEGER DEFAULT 0"),
+        ("last_rollover_at", "TIMESTAMP"),
+    ],
+    "optionsindexwatchlist": [
+        ("rollover_count", "INTEGER DEFAULT 0"),
+        ("last_rollover_at", "TIMESTAMP"),
     ],
 }
 
@@ -78,6 +126,9 @@ def init_db() -> None:
                     bar_timeframe_minutes=settings.bar_timeframe_minutes,
                 )
             )
+            session.commit()
+        if session.get(LearningCredentials, 1) is None:
+            session.add(LearningCredentials(id=1))
             session.commit()
 
 

@@ -37,6 +37,18 @@ class RuntimeConfig(SQLModel, table=True):
     max_concurrent_positions: int = Field(default=2)
     daily_loss_limit: float = Field(default=1_000)
 
+    # Opt-in risk-based sizing for equity/legacy single-instrument trades
+    # (see app/execution/risk_manager.py::RiskGate.evaluate's risk_per_trade_pct
+    # param) — sizes so a stop-loss hit loses at most this fraction of
+    # max_capital_allocated, instead of the flat max_capital_per_trade cap
+    # (which a strategy's own small default_quantity request almost always
+    # satisfies first, making the capital cap a no-op in practice). None
+    # (the default) reproduces today's capital-cap-only sizing exactly. Same
+    # per-mode-override convention as futures_risk_per_trade_pct/
+    # options_risk_per_trade_pct below, just for the shared/equity pool
+    # rather than an isolated one.
+    risk_per_trade_pct: Optional[float] = Field(default=None)
+
     circuit_breaker_tripped: bool = Field(default=False)
     circuit_breaker_tripped_on: Optional[str] = Field(default=None)  # date str, reset daily
 
@@ -64,6 +76,72 @@ class RuntimeConfig(SQLModel, table=True):
     watchlist_min_atr_pct: float = Field(default=1.0)
     watchlist_liquidity_lookback_days: int = Field(default=20)
     watchlist_atr_period: int = Field(default=14)
+
+    # Per-position risk rule, independent of any strategy's own stop-loss:
+    # a position continuously underwater for stale_loss_minutes without
+    # hitting its stop-loss gets force-closed (see app/execution/stale_loss_exit.py).
+    stale_loss_exit_enabled: bool = Field(default=True)
+    stale_loss_minutes: int = Field(default=5)
+
+    # Index Futures module (see app/selection/futures_selector.py): unlike
+    # equity auto-selection, there's no ranking/rotation among alternatives
+    # — the user explicitly enables which indices to trade via
+    # FuturesIndexWatchlist rows, and this just keeps each one on the
+    # correct current-month contract as expiries roll over. Off by default,
+    # same convention as auto_select_enabled.
+    futures_enabled: bool = Field(default=False)
+    futures_rollover_days_before_expiry: int = Field(default=2)
+
+    # Index Options module (see app/selection/options_selector.py and
+    # app/options_engine.py): long-option-buying only. strike_selection/
+    # strike_offset pick the strike by distance from ATM (no Greeks — Kite
+    # doesn't provide delta/IV at all); rollover_days_before_expiry governs
+    # the underlying SIGNAL futures contract's own rollover, same rule as
+    # the Futures module's own.
+    options_enabled: bool = Field(default=False)
+    options_strike_selection: str = Field(default="ATM")  # "ATM" | "ITM" | "OTM"
+    options_strike_offset: int = Field(default=0)
+    options_expiry_preference: str = Field(default="weekly")  # "weekly" | "monthly"
+    options_rollover_days_before_expiry: int = Field(default=2)
+    # Only consulted when options_strike_selection == "DELTA" (see
+    # app/selection/contracts.py::resolve_option_contract) -- the |delta|
+    # a strike's own quoted premium should be closest to.
+    options_target_delta: float = Field(default=0.4)
+
+    # Per-instrument-mode risk pool overrides (see
+    # app/engine.py::risk_pool_scope/_to_risk_limits). None (the default)
+    # means "no isolation for this mode" — it competes for the single
+    # shared max_capital_allocated/max_concurrent_positions pool above,
+    # exactly today's behavior. Setting either field for a mode gives it
+    # its own isolated pool instead, so e.g. a runaway Options module can
+    # never crowd out equity's or Futures' own capital/slot budget. No
+    # equity_* variant exists since equity is already the un-prefixed
+    # default pool.
+    futures_max_capital_allocated: Optional[float] = Field(default=None)
+    futures_max_concurrent_positions: Optional[int] = Field(default=None)
+    options_max_capital_allocated: Optional[float] = Field(default=None)
+    options_max_concurrent_positions: Optional[int] = Field(default=None)
+
+    # Per-instrument-mode holding-period cap (see
+    # app/execution/holding_period_exit.py): a position open longer than
+    # this, regardless of P&L, gets force-closed. None means "no override —
+    # fall back to InstrumentProfile.default_max_holding_minutes" (itself
+    # None/unlimited for equity and futures, 180 for options, since theta
+    # decay makes a long option-buying hold a losing habit even without a
+    # stop-loss or stale-loss trigger firing). No equity_* field, same
+    # convention as the risk-pool overrides above.
+    futures_max_holding_minutes: Optional[int] = Field(default=None)
+    options_max_holding_minutes: Optional[int] = Field(default=None)
+
+    # Per-instrument-mode risk-based (stop-distance) position sizing (see
+    # app/execution/risk_manager.py::RiskGate.evaluate's risk_per_trade_pct
+    # param). None means "no override — fall back to
+    # InstrumentProfile.default_risk_per_trade_pct" (None for every mode
+    # today, i.e. capital-cap-only sizing, exactly current behavior, until
+    # one of these is explicitly set). No equity_* field, same convention
+    # as every other per-mode override above.
+    futures_risk_per_trade_pct: Optional[float] = Field(default=None)
+    options_risk_per_trade_pct: Optional[float] = Field(default=None)
 
     updated_at: datetime = Field(default_factory=datetime.utcnow)
 
@@ -95,6 +173,12 @@ class OrderIntent(SQLModel, table=True):
     last_checked_at: Optional[datetime] = Field(default=None)
     raw_request: Optional[str] = Field(default=None)  # JSON text
     raw_response: Optional[str] = Field(default=None)  # JSON text
+
+    # Wall-clock time spent inside the actual Kite API call for this intent
+    # (place_order or the equivalent), for the learning subsystem's "broker
+    # latency" reporting (see app/learning/portfolio_snapshot.py). None
+    # whenever the call never reached Kite (e.g. rejected before submission).
+    broker_latency_ms: Optional[float] = Field(default=None)
 
 
 class Order(SQLModel, table=True):
@@ -140,9 +224,43 @@ class Position(SQLModel, table=True):
     exit_time: Optional[datetime] = Field(default=None)
     status: str = Field(default="OPEN")  # OPEN | CLOSED
 
+    # When unrealized P&L first went negative, continuously — reset to None
+    # the moment it's non-negative again. See app/execution/stale_loss_exit.py,
+    # which force-closes a position once (as_of - loss_since) crosses
+    # RuntimeConfig.stale_loss_minutes.
+    loss_since: Optional[datetime] = Field(default=None)
+
+    # Set only by the Options module (app/options_engine.py): the futures
+    # contract whose candles generated the signal that opened this
+    # position. Every other position's own `tradingsymbol` already IS its
+    # signal instrument (equity, futures — one engine, one instrument), so
+    # this stays None for them. Needed because an options position's own
+    # tradingsymbol is the CE/PE contract actually bought, not the
+    # underlying analyzed for the signal — OptionsTradingEngine looks up
+    # "do I already have an open position" by this field, not tradingsymbol.
+    underlying_tradingsymbol: Optional[str] = Field(default=None)
+
+    # Set only by the Options module (app/options_engine.py), computed at
+    # entry via app/analytics/options_greeks.py (Kite provides no
+    # Greeks/IV directly). None for equity/futures positions, same
+    # convention as underlying_tradingsymbol above.
+    entry_iv: Optional[float] = Field(default=None)
+    entry_delta: Optional[float] = Field(default=None)
+    entry_gamma: Optional[float] = Field(default=None)
+    entry_theta: Optional[float] = Field(default=None)
+    entry_vega: Optional[float] = Field(default=None)
+
     gross_pnl: Optional[float] = Field(default=None)
     costs: Optional[float] = Field(default=None)  # brokerage + STT + exchange/GST/SEBI + slippage
     net_pnl: Optional[float] = Field(default=None)
+
+    # Trade Recorder fields for the AI learning subsystem (app/learning/) —
+    # never read by the trading engine itself, purely for export/analysis.
+    entry_reason: Optional[str] = Field(default=None)  # the Signal.reason that opened this position
+    exit_reason: Optional[str] = Field(default=None)  # the Signal.reason, or forced-close cause, that closed it
+    mae: Optional[float] = Field(default=None)  # Maximum Adverse Excursion — most negative unrealized P&L seen
+    mfe: Optional[float] = Field(default=None)  # Maximum Favorable Excursion — most positive unrealized P&L seen
+    entry_context: Optional[str] = Field(default=None)  # JSON text: {indicator_name: value} snapshot at entry
 
 
 class ShadowPosition(SQLModel, table=True):
@@ -218,6 +336,68 @@ class ActiveInstrument(SQLModel, table=True):
     last_avg_volume: Optional[float] = Field(default=None)
     last_atr_pct: Optional[float] = Field(default=None)
 
+    # Current standing in the 2-minutely re-rank against the rest of the
+    # watchlist — see app/selection/selector.py. Mirrors WatchlistInstrument's
+    # explain fields so the dashboard can show why an active instrument is
+    # still holding its slot (or was almost outranked) without cross-referencing logs.
+    last_decision: Optional[str] = Field(default=None)
+    last_decision_detail: Optional[str] = Field(default=None)
+
+
+class FuturesIndexWatchlist(SQLModel, table=True):
+    """One row per index the Futures module is allowed to consider (NIFTY,
+    BANKNIFTY, FINNIFTY, MIDCPNIFTY) — a curated list the user enables from
+    the dashboard, mirroring WatchlistInstrument's per-row enable toggle.
+    Unlike equity's watchlist there's no ranking/rotation among these: an
+    enabled row just gets kept on its correct current-month contract
+    (app/selection/contracts.py); tradingsymbol/instrument_token/expiry
+    track WHICH contract is currently active for it, refreshed whenever
+    app/selection/futures_selector.py runs.
+    """
+
+    index_name: str = Field(primary_key=True)  # "NIFTY" | "BANKNIFTY" | "FINNIFTY" | "MIDCPNIFTY"
+    enabled: bool = Field(default=False)
+    tradingsymbol: Optional[str] = Field(default=None)
+    instrument_token: Optional[int] = Field(default=None)
+    expiry: Optional[str] = Field(default=None)  # ISO date string — the current contract's expiry
+    last_decision: Optional[str] = Field(default=None)
+    last_decision_detail: Optional[str] = Field(default=None)
+
+    # Ops visibility (see app/selection/futures_selector.py): incremented
+    # every time this index's contract actually rolls to a new one (not on
+    # its first-ever activation) -- ops-metrics section 8's "contract
+    # rollover statistics" ask.
+    rollover_count: int = Field(default=0)
+    last_rollover_at: Optional[datetime] = Field(default=None)
+
+
+class OptionsIndexWatchlist(SQLModel, table=True):
+    """One row per index the Options module is allowed to consider — same
+    curated, fixed-list convention as FuturesIndexWatchlist. signal_* fields
+    track the underlying FUTURES contract currently generating this index's
+    trade signals (resolved and rolled exactly like the Futures module's own
+    contract — see app/selection/contracts.py::resolve_futures_contract);
+    the actual option contracts bought/sold live only in Position rows
+    (Position.underlying_tradingsymbol links each one back to signal_tradingsymbol
+    here), never in this row — an index can have zero, one, or several
+    option positions open across its different strategies at once.
+    """
+
+    index_name: str = Field(primary_key=True)  # "NIFTY" | "BANKNIFTY" | "FINNIFTY" | "MIDCPNIFTY"
+    enabled: bool = Field(default=False)
+    signal_tradingsymbol: Optional[str] = Field(default=None)
+    signal_instrument_token: Optional[int] = Field(default=None)
+    signal_expiry: Optional[str] = Field(default=None)  # ISO date string
+    last_decision: Optional[str] = Field(default=None)
+    last_decision_detail: Optional[str] = Field(default=None)
+
+    # Same ops-visibility convention as FuturesIndexWatchlist above --
+    # tracks rolls of the underlying SIGNAL contract, not the option
+    # contracts actually traded (those have no single "current contract"
+    # to roll; each Position is independent).
+    rollover_count: int = Field(default=0)
+    last_rollover_at: Optional[datetime] = Field(default=None)
+
 
 class SymbolScreeningCache(SQLModel, table=True):
     """The daily liquidity/volatility screening cache, keyed by symbol
@@ -249,3 +429,71 @@ class EventLog(SQLModel, table=True):
     event_type: str = Field(index=True)  # e.g. CIRCUIT_BREAKER_TRIGGERED, STRATEGY_SWITCH, AUTH_FAILURE
     message: str
     payload: Optional[str] = Field(default=None)  # JSON text
+
+
+class AnalysisRun(SQLModel, table=True):
+    """One row per daily/manual AI-analysis pipeline execution (see
+    app/learning/pipeline.py::run_analysis). Never deleted — this IS the
+    execution history the dashboard's Learning tab shows, and what the
+    scheduler consults to avoid double-running on a given day.
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    started_at: datetime = Field(default_factory=datetime.utcnow)
+    finished_at: Optional[datetime] = Field(default=None)
+    trigger: str = Field(default="manual")  # "scheduled" | "manual"
+    status: str = Field(default="running")  # "running" | "success" | "failed" | "partial"
+    dataset_filename: Optional[str] = Field(default=None)
+    provider_used: Optional[str] = Field(default=None)
+    model_used: Optional[str] = Field(default=None)
+    error: Optional[str] = Field(default=None)
+    recommendations_created: int = Field(default=0)
+
+
+class Recommendation(SQLModel, table=True):
+    """A single AI-generated improvement suggestion. Rows are only ever
+    inserted or have their status/prompt fields updated — never deleted —
+    per the "never overwrite history" requirement. Deliberately lives in
+    the same DB as everything else (not a separate file) so the dashboard
+    gets filter/search/sort for free via ordinary SQL.
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    run_id: int = Field(foreign_key="analysisrun.id")
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+    provider: str
+    model: str
+    dataset_filename: Optional[str] = Field(default=None)
+
+    confidence: Optional[float] = Field(default=None)
+    priority: str = Field(default="Medium")  # "High" | "Medium" | "Low"
+    category: str = Field(default="other")
+    affected_modules: Optional[str] = Field(default=None)  # JSON text list[str]
+    summary: str = Field(default="")
+    recommendation_json: str = Field(default="{}")  # JSON text — the full Output-1 object, verbatim
+
+    markdown_prompt: str = Field(default="")  # current/edited Claude-ready prompt (Output-2)
+    original_markdown_prompt: str = Field(default="")  # immutable, set once at creation
+    prompt_revisions: Optional[str] = Field(default=None)  # JSON text list[{edited_at, text, note}]
+
+    status: str = Field(default="new")  # "new" | "approved" | "rejected" | "implemented" | "archived"
+    notes: Optional[str] = Field(default=None)
+
+
+class LearningCredentials(SQLModel, table=True):
+    """Singleton row (id=1), same convention as RuntimeConfig -- but kept as
+    its OWN table rather than columns on RuntimeConfig specifically so these
+    secrets never ride along in the generic /api/config and /api/status
+    responses that RuntimeConfig is serialized wholesale into. Values are
+    Fernet ciphertext (see app/learning/secrets.py), never plaintext at
+    rest, and only ever read back by the learning pipeline -- never
+    returned to the dashboard (see app/dashboard/api.py's
+    /api/learning/credentials routes, which expose a configured/not-configured
+    boolean only).
+    """
+
+    id: int = Field(default=1, primary_key=True)
+    openrouter_api_key_encrypted: Optional[str] = Field(default=None)
+    groq_api_key_encrypted: Optional[str] = Field(default=None)
+    gemini_api_key_encrypted: Optional[str] = Field(default=None)

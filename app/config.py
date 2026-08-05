@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     daily_loss_limit: float = 1_000
     bar_timeframe_minutes: int = 5
 
+    # Used only by app/analytics/options_greeks.py's Black-Scholes solver
+    # (see RuntimeConfig has no equivalent field — this one genuinely is a
+    # rarely-changed deploy-time constant, not something to flip live from
+    # the dashboard). Approximate current Indian G-Sec yield; Greeks are
+    # not sensitive enough to small drifts in this to need it kept exact.
+    risk_free_rate: float = 0.07
+
     # Dashboard
     dashboard_username: str = "admin"
     dashboard_password: str = "change-me"
@@ -59,6 +66,18 @@ class Settings(BaseSettings):
 
     # Secrets at rest
     secret_encryption_key: str = ""
+
+    # AI Continuous Learning subsystem (app/learning/) — non-secret knobs
+    # only. The actual provider API keys are NOT here: they're set from the
+    # dashboard's Strategy & Config tab and stored encrypted in the DB (see
+    # app/learning/secrets.py) so a live deployment never needs .env edited
+    # after initial setup. ai_provider_priority controls fallback order —
+    # a provider with no key configured (in the DB) is silently skipped.
+    openrouter_model: str = "meta-llama/llama-3.1-8b-instruct:free"
+    groq_model: str = "llama-3.1-8b-instant"
+    gemini_model: str = "gemini-1.5-flash"
+    ai_provider_priority: str = "openrouter,groq,gemini"
+    learning_analysis_hour: int = 17
 
     # Storage / scheduling
     database_path: str = "./data/kite_algo_bot.db"

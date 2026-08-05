@@ -117,6 +117,21 @@ def test_update_config_unrelated_field_is_not_blocked_by_instrument_fields():
         assert response.json()["daily_loss_limit"] == 2000
 
 
+def test_update_config_changes_stale_loss_exit_settings():
+    with _client() as client:
+        response = client.post("/api/config", json={"stale_loss_exit_enabled": False, "stale_loss_minutes": 10})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["stale_loss_exit_enabled"] is False
+        assert body["stale_loss_minutes"] == 10
+
+
+def test_update_config_rejects_non_positive_stale_loss_minutes():
+    with _client() as client:
+        response = client.post("/api/config", json={"stale_loss_minutes": 0})
+        assert response.status_code == 400
+
+
 def test_update_config_changes_active_strategy():
     with _client() as client:
         response = client.post("/api/config", json={"active_strategy": "orb"})
@@ -155,6 +170,228 @@ def test_positions_and_pnl_are_empty_initially():
         assert pnl["realized_today"] == 0
         assert pnl["unrealized"] == 0
         assert pnl["open_position_count"] == 0
+
+
+def test_open_positions_include_estimated_close_cost_and_net_pnl():
+    import pytest
+
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        _open_position(session, tradingsymbol="RELIANCE", quantity=10, last_price=105.0)  # entry 100, gross +50 unrealized
+
+    with _client() as client:
+        position = client.get("/api/positions").json()["open"][0]
+
+    assert position["unrealized_pnl"] == 50.0  # gross, unaffected by this change
+    assert position["estimated_close_cost"] > 0  # brokerage/STT/etc. estimated on a hypothetical exit at last_price
+    assert position["estimated_net_pnl_if_closed"] == pytest.approx(position["unrealized_pnl"] - position["estimated_close_cost"])
+    assert position["estimated_net_pnl_if_closed"] < position["unrealized_pnl"]  # costs always reduce it
+
+
+def test_estimated_close_fields_are_none_without_a_last_price():
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        _open_position(session, tradingsymbol="RELIANCE", quantity=10, last_price=None)
+
+    with _client() as client:
+        position = client.get("/api/positions").json()["open"][0]
+
+    assert position["unrealized_pnl"] is None
+    assert position["estimated_close_cost"] is None
+    assert position["estimated_net_pnl_if_closed"] is None
+
+
+def _open_position(session, tradingsymbol="RELIANCE", exchange="NSE", quantity=10, last_price=105.0):
+    import uuid
+
+    from app.persistence.models import OrderIntent, Position
+
+    intent = OrderIntent(
+        id=uuid.uuid4().hex,
+        strategy_name="ema_crossover",
+        instrument_mode="equity_intraday",
+        tradingsymbol=tradingsymbol,
+        exchange=exchange,
+        transaction_type="BUY",
+        quantity=quantity,
+        order_type="MARKET",
+        product="MIS",
+        mode="paper",
+        status="CONFIRMED",
+    )
+    session.add(intent)
+    session.commit()
+
+    position = Position(
+        opening_intent_id=intent.id,
+        strategy_name="ema_crossover",
+        instrument_mode="equity_intraday",
+        tradingsymbol=tradingsymbol,
+        exchange=exchange,
+        direction="LONG",
+        quantity=quantity,
+        mode="paper",
+        entry_price=100.0,
+        last_price=last_price,
+        status="OPEN",
+    )
+    session.add(position)
+    session.commit()
+    session.refresh(position)
+    return position
+
+
+def test_pnl_reports_overall_capital_utilization():
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        _open_position(session, tradingsymbol="RELIANCE", quantity=10)  # entry_price=100 -> 1_000 deployed
+
+    with _client() as client:
+        pnl = client.get("/api/pnl").json()
+
+    util = pnl["capital_utilization"]
+    assert util["total_deployed"] == 1_000.0
+    assert util["max_capital_allocated"] == 50_000  # Settings default seeded by init_db
+    assert util["utilization_pct"] == 1_000.0 / 50_000
+    assert util["deployed_by_instrument_mode"]["equity_intraday"] == 1_000.0
+    assert util["deployed_by_instrument_mode"]["futures"] == 0.0
+    # No isolated per-mode pool configured -- nothing extra reported for futures/options.
+    assert "futures_pool_utilization_pct" not in util
+
+
+def test_pnl_reports_isolated_futures_pool_utilization_once_configured():
+    from sqlmodel import select
+
+    from app.persistence import db as db_module
+    from app.persistence.models import Position
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        config = db_module.get_runtime_config(session)
+        config.futures_max_capital_allocated = 20_000
+        session.add(config)
+        session.commit()
+        _open_position(session, tradingsymbol="NIFTYFUT", exchange="NFO", quantity=50)  # entry_price=100 -> 5_000 deployed
+        position = session.exec(select(Position)).first()
+        position.instrument_mode = "futures"
+        session.add(position)
+        session.commit()
+
+    with _client() as client:
+        pnl = client.get("/api/pnl").json()
+
+    util = pnl["capital_utilization"]
+    assert util["futures_pool_max_capital_allocated"] == 20_000
+    assert util["futures_pool_utilization_pct"] == 5_000.0 / 20_000
+
+
+def test_close_position_closes_a_single_open_position():
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        position = _open_position(session)
+        position_id = position.id
+
+    with _client() as client:
+        response = client.post(f"/api/positions/{position_id}/close")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["outcome"] == "closed"
+        assert body["position"]["status"] == "CLOSED"
+        assert body["position"]["exit_price"] == 105.0
+
+    with db_module.get_session() as session:
+        from app.persistence.models import EventLog
+        from sqlmodel import select
+
+        events = session.exec(select(EventLog).where(EventLog.event_type == "MANUAL_POSITION_CLOSE")).all()
+    assert len(events) == 1
+
+
+def test_close_position_rejects_unknown_id():
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with _client() as client:
+        response = client.post("/api/positions/999999/close")
+        assert response.status_code == 404
+
+
+def test_close_position_rejects_an_already_closed_position():
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        position = _open_position(session)
+        position.status = "CLOSED"
+        session.add(position)
+        session.commit()
+        position_id = position.id
+
+    with _client() as client:
+        response = client.post(f"/api/positions/{position_id}/close")
+        assert response.status_code == 400
+
+
+def test_close_all_positions_closes_every_open_position_and_requests_a_selection_cycle():
+    from unittest.mock import patch
+
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        _open_position(session, tradingsymbol="RELIANCE")
+        _open_position(session, tradingsymbol="TCS")
+
+    with _client() as client:
+        with (
+            patch("app.runner.request_immediate_selection_cycle") as mock_request,
+            patch("app.runner.request_immediate_futures_cycle") as mock_futures_request,
+            patch("app.runner.request_immediate_options_cycle") as mock_options_request,
+        ):
+            response = client.post("/api/positions/close-all")
+        assert response.status_code == 200
+        body = response.json()
+        assert body == {"closed": 2, "already_flat": 0, "failed": 0, "attempted": 2}
+        mock_request.assert_called_once()
+        mock_futures_request.assert_called_once()
+        mock_options_request.assert_called_once()
+
+    with db_module.get_session() as session:
+        from app.persistence.models import EventLog, Position
+        from sqlmodel import select
+
+        open_positions = session.exec(select(Position).where(Position.status == "OPEN")).all()
+        events = session.exec(select(EventLog).where(EventLog.event_type == "MANUAL_CLOSE_ALL_POSITIONS")).all()
+    assert open_positions == []
+    assert len(events) == 1
+
+
+def test_close_all_positions_is_a_noop_when_nothing_is_open():
+    from unittest.mock import patch
+
+    from app.persistence import db as db_module
+
+    db_module.init_db()
+    with _client() as client:
+        with (
+            patch("app.runner.request_immediate_selection_cycle") as mock_request,
+            patch("app.runner.request_immediate_futures_cycle") as mock_futures_request,
+            patch("app.runner.request_immediate_options_cycle") as mock_options_request,
+        ):
+            response = client.post("/api/positions/close-all")
+        assert response.status_code == 200
+        assert response.json() == {"closed": 0, "already_flat": 0, "failed": 0, "attempted": 0}
+        mock_request.assert_called_once()  # still requested — harmless no-op if auto-select is off
+        mock_futures_request.assert_called_once()
+        mock_options_request.assert_called_once()
 
 
 def test_circuit_breaker_reset_endpoint():
@@ -252,3 +489,56 @@ def test_positions_reflect_engine_activity():
         pnl = client.get("/api/pnl").json()
         expected_realized = sum(p["net_pnl"] for p in positions["closed"])
         assert pnl["realized_today"] == expected_realized
+
+
+def test_get_positions_reports_effective_holding_cap_minutes():
+    """/api/dashboard.html's Lifecycle column relies on this to know when a
+    position is approaching a forced holding-period exit -- see
+    app/execution/holding_period_exit.py, which this reuses verbatim."""
+    from app.persistence import db as db_module
+    from app.persistence.models import OrderIntent, Position
+
+    db_module.init_db()
+    with db_module.get_session() as session:
+        _open_position(session, tradingsymbol="RELIANCE")  # equity_intraday -- no default holding cap
+
+        intent = OrderIntent(
+            id="intent-opt-holding-cap", strategy_name="options_orb", instrument_mode="index_options",
+            tradingsymbol="NIFTY26AUG24800CE", exchange="NFO", transaction_type="BUY", quantity=50,
+            order_type="MARKET", product="MIS", mode="paper", status="CONFIRMED",
+        )
+        session.add(intent)
+        session.commit()
+        session.add(
+            Position(
+                opening_intent_id=intent.id, strategy_name="options_orb", instrument_mode="index_options",
+                tradingsymbol="NIFTY26AUG24800CE", exchange="NFO", direction="LONG", quantity=50, mode="paper",
+                entry_price=150.0, status="OPEN",
+            )
+        )
+        session.commit()
+
+    with _client() as client:
+        body = client.get("/api/positions").json()
+
+    by_symbol = {p["tradingsymbol"]: p for p in body["open"]}
+    assert by_symbol["RELIANCE"]["effective_holding_cap_minutes"] is None
+    assert by_symbol["NIFTY26AUG24800CE"]["effective_holding_cap_minutes"] == 180  # InstrumentProfile's options default
+
+
+def test_get_strategy_stop_loss_config_reports_every_registered_strategy():
+    with _client() as client:
+        body = client.get("/api/strategies/stop-loss").json()
+
+    # A strategy with no trailing config configures none -- reported as "fixed".
+    assert body["ema_crossover"] == {"module": "equity", "kind": "fixed"}
+
+    # The Supertrend family self-defaults to kind="supertrend" using its own period/multiplier.
+    assert body["supertrend"]["module"] == "equity"
+    assert body["supertrend"]["kind"] == "supertrend"
+    assert body["supertrend"]["supertrend_period"] == 10
+    assert body["supertrend"]["supertrend_multiplier"] == 3.0
+
+    assert body["futures_orb"]["module"] == "futures"
+    assert body["options_trend_following"]["module"] == "options"
+    assert body["options_trend_following"]["kind"] == "supertrend"

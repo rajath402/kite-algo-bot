@@ -38,6 +38,19 @@ from paper_trading.cost_model import CostModel
 from paper_trading.simulator import PaperPosition, PaperTradingSimulator
 
 
+def _round_to_tick(price: float, tick_size: Optional[float]) -> float:
+    """None (the default — every existing backtest invocation) leaves the
+    price untouched, exactly today's behavior. A real fill can only land on
+    an exchange-published tick multiple; a raw candle close (which is
+    itself often already an aggregate/average, not a single trade price)
+    can fall between ticks, so this is a small but real correctness gap for
+    index F&O specifically (equity's tick size, 0.05, is small enough
+    relative to typical prices that it was never worth modeling before)."""
+    if tick_size is None:
+        return price
+    return round(price / tick_size) * tick_size
+
+
 class NullRateLimiter:
     """Drop-in replacement for RiskGate's TokenBucket that always allows.
 
@@ -66,6 +79,7 @@ def run_single_strategy(
     instrument_mode: InstrumentMode = InstrumentMode.EQUITY_INTRADAY,
     cost_model: Optional[CostModel] = None,
     use_risk_gate: bool = True,
+    tick_size: Optional[float] = None,
 ) -> BacktestResult:
     indicator_engine = IndicatorEngine()  # one fresh instance per run — see module docstring
     simulator = PaperTradingSimulator(cost_model=cost_model)
@@ -101,17 +115,18 @@ def run_single_strategy(
                 quantity = decision.quantity
 
             direction = "LONG" if signal.action == SignalAction.BUY else "SHORT"
+            fill_price = _round_to_tick(current_price, tick_size)
             open_paper_position = simulator.open_position(
                 strategy.name,
                 tradingsymbol,
                 direction,
                 quantity,
-                current_price,
+                fill_price,
                 latest.end_time,
                 stop_loss=signal.stop_loss,
                 target=signal.target,
             )
-            open_position = OpenPosition(direction, quantity, current_price, signal.stop_loss, signal.target)
+            open_position = OpenPosition(direction, quantity, fill_price, signal.stop_loss, signal.target, entry_time=latest.end_time)
 
         elif signal.action == SignalAction.EXIT and open_position is not None:
             if use_risk_gate:
@@ -119,11 +134,23 @@ def run_single_strategy(
                 if not decision.approved:
                     equity_curve.append((latest.end_time, running_pnl))
                     continue
-            closed = simulator.close_position(open_paper_position, current_price, latest.end_time, instrument_mode=instrument_mode)
+            closed = simulator.close_position(
+                open_paper_position, _round_to_tick(current_price, tick_size), latest.end_time, instrument_mode=instrument_mode
+            )
             closed_trades.append(closed)
             running_pnl += closed.net_pnl or 0.0
             open_position = None
             open_paper_position = None
+
+        elif signal.action == SignalAction.HOLD and open_position is not None and signal.stop_loss is not None:
+            # A trailing-stop update (see app/strategy/stop_loss.py) — not a
+            # trade, so no RiskGate/simulator involvement, just an in-place
+            # update. Mirrors app/engine.py::apply_trailing_stop_update's
+            # live/paper behavior so a strategy configured with any
+            # StopLossConfig trails identically backtested vs. live.
+            open_position.stop_loss = signal.stop_loss
+            if open_paper_position is not None:
+                open_paper_position.stop_loss = signal.stop_loss
 
         unrealized = simulator.mark_to_market(open_paper_position, current_price) if open_paper_position else 0.0
         equity_curve.append((latest.end_time, running_pnl + unrealized))
@@ -132,7 +159,9 @@ def run_single_strategy(
         # Force-close at the last available bar so a still-open position
         # isn't silently missing from the trade list/summary.
         last = candles[-1]
-        closed = simulator.close_position(open_paper_position, last.close, last.end_time, instrument_mode=instrument_mode)
+        closed = simulator.close_position(
+            open_paper_position, _round_to_tick(last.close, tick_size), last.end_time, instrument_mode=instrument_mode
+        )
         closed_trades.append(closed)
         running_pnl += closed.net_pnl or 0.0
         if equity_curve:

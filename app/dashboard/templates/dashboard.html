@@ -4,98 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>kite-algo-bot</title>
-<script>
-(function () {
-  try {
-    var saved = localStorage.getItem('kite-dashboard-theme');
-    document.documentElement.setAttribute('data-app-theme', saved || 'warm');
-  } catch (e) {
-    document.documentElement.setAttribute('data-app-theme', 'warm');
-  }
-})();
-</script>
 <style>
   :root {
-    /* Fallback tokens (also = the "warm" theme's values, used before/without JS) */
-    --page-bg: radial-gradient(ellipse at top, #241a08 0%, #140d03 60%);
-    --surface: rgba(38, 29, 15, 0.72); --card-blur: none;
-    --ink: #fff8ec; --ink-secondary: #e4d3ad; --ink-muted: #a9906a;
-    --border: rgba(255, 215, 140, 0.18); --gridline: rgba(255, 215, 140, 0.12);
-    --accent: #e0a92e; --accent-2: #1f9d63;
-    --btn-gradient: linear-gradient(135deg, #e0a92e, #1f9d63);
-    --glow-accent: rgba(224, 169, 46, 0.45); --glow-accent-soft: rgba(224, 169, 46, 0.25);
+    --page-bg: #17130a;
+    --surface: rgba(38, 29, 15, 0.55);
+    --ink: #fff8ec; --ink-secondary: #cbb98e; --ink-muted: #8a7550;
+    --border: rgba(255, 215, 140, 0.16); --gridline: rgba(255, 215, 140, 0.10);
+    --accent: #e0a92e;
     --pos: #33e08a; --neg: #ff6a5f;
-    --glow-pos: rgba(51, 224, 138, 0.65); --glow-neg: rgba(255, 106, 95, 0.65);
     --good: #33e08a; --warning: #ffcf4d; --serious: #ff9d4d; --critical: #ff6a5f;
-    --glow-good: rgba(51, 224, 138, 0.55); --glow-warning: rgba(255, 207, 77, 0.55);
-    --glow-serious: rgba(255, 157, 77, 0.55); --glow-critical: rgba(255, 106, 95, 0.65);
-    --row-hover: rgba(255, 215, 140, 0.08);
-    --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-    --card-shadow-hover: 0 16px 40px rgba(0, 0, 0, 0.45);
-    --radius: 16px; --ease: cubic-bezier(.4,0,.2,1); --bounce: cubic-bezier(.34,1.56,.64,1);
-    --value-font: inherit;
+    --glow-warning: rgba(255, 207, 77, 0.5); --glow-serious: rgba(255, 157, 77, 0.5); --glow-critical: rgba(255, 106, 95, 0.55);
+    --row-hover: rgba(255, 215, 140, 0.06);
+    --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.30);
+    --radius: 12px; --ease: cubic-bezier(.4,0,.2,1);
     color-scheme: dark;
-  }
-
-  /* ============ THEME: gradient (Vibrant Gradient SaaS) ============ */
-  :root[data-app-theme="gradient"] {
-    --page-bg: #0d0e1a;
-    --surface: rgba(255, 255, 255, 0.07); --card-blur: blur(18px);
-    --ink: #f5f3ff; --ink-secondary: #c7c2e0; --ink-muted: #8b85ad;
-    --border: rgba(255, 255, 255, 0.14); --gridline: rgba(255, 255, 255, 0.10);
-    --accent: #7c3aed; --accent-2: #2563eb;
-    --btn-gradient: linear-gradient(135deg, #7c3aed, #2563eb);
-    --glow-accent: rgba(124, 58, 237, 0.55); --glow-accent-soft: rgba(124, 58, 237, 0.28);
-    --pos: #34d399; --neg: #fb7185;
-    --glow-pos: rgba(52, 211, 153, 0.6); --glow-neg: rgba(251, 113, 133, 0.6);
-    --good: #34d399; --warning: #fbbf24; --serious: #fb923c; --critical: #fb7185;
-    --glow-good: rgba(52, 211, 153, 0.5); --glow-warning: rgba(251, 191, 36, 0.5);
-    --glow-serious: rgba(251, 146, 60, 0.5); --glow-critical: rgba(251, 113, 133, 0.6);
-    --row-hover: rgba(255, 255, 255, 0.06);
-    --card-shadow: 0 10px 34px rgba(37, 20, 90, 0.35);
-    --card-shadow-hover: 0 20px 48px rgba(37, 20, 90, 0.5);
-    --bounce: cubic-bezier(.4,0,.2,1);
-  }
-
-  /* ============ THEME: neon (Neon Trading Terminal) ============ */
-  :root[data-app-theme="neon"] {
-    --page-bg: #050607;
-    --surface: rgba(6, 20, 16, 0.75); --card-blur: none;
-    --ink: #eafff5; --ink-secondary: #8fe0c2; --ink-muted: #4f8f78;
-    --border: rgba(0, 255, 180, 0.28); --gridline: rgba(0, 255, 180, 0.14);
-    --accent: #00e5ff; --accent-2: #ff2bd6;
-    --btn-gradient: linear-gradient(135deg, #00e5ff, #ff2bd6);
-    --glow-accent: rgba(0, 229, 255, 0.65); --glow-accent-soft: rgba(0, 229, 255, 0.3);
-    --pos: #39ff14; --neg: #ff2b54;
-    --glow-pos: rgba(57, 255, 20, 0.75); --glow-neg: rgba(255, 43, 84, 0.75);
-    --good: #39ff14; --warning: #f9ff4d; --serious: #ff9d4d; --critical: #ff2b54;
-    --glow-good: rgba(57, 255, 20, 0.65); --glow-warning: rgba(249, 255, 77, 0.6);
-    --glow-serious: rgba(255, 157, 77, 0.6); --glow-critical: rgba(255, 43, 84, 0.75);
-    --row-hover: rgba(0, 255, 180, 0.08);
-    --card-shadow: 0 0 24px rgba(0, 229, 255, 0.12);
-    --card-shadow-hover: 0 0 40px rgba(0, 229, 255, 0.28);
-    --value-font: "SF Mono", "Fira Code", Menlo, monospace;
-    --bounce: cubic-bezier(.2,.8,.2,1);
-  }
-
-  /* ============ THEME: warm (Warm Money-Themed Energetic) ============ */
-  :root[data-app-theme="warm"] {
-    --page-bg: radial-gradient(ellipse at top, #241a08 0%, #140d03 60%);
-    --surface: rgba(38, 29, 15, 0.72); --card-blur: none;
-    --ink: #fff8ec; --ink-secondary: #e4d3ad; --ink-muted: #a9906a;
-    --border: rgba(255, 215, 140, 0.18); --gridline: rgba(255, 215, 140, 0.12);
-    --accent: #e0a92e; --accent-2: #1f9d63;
-    --btn-gradient: linear-gradient(135deg, #e0a92e, #1f9d63);
-    --glow-accent: rgba(224, 169, 46, 0.45); --glow-accent-soft: rgba(224, 169, 46, 0.25);
-    --pos: #33e08a; --neg: #ff6a5f;
-    --glow-pos: rgba(51, 224, 138, 0.65); --glow-neg: rgba(255, 106, 95, 0.65);
-    --good: #33e08a; --warning: #ffcf4d; --serious: #ff9d4d; --critical: #ff6a5f;
-    --glow-good: rgba(51, 224, 138, 0.55); --glow-warning: rgba(255, 207, 77, 0.55);
-    --glow-serious: rgba(255, 157, 77, 0.55); --glow-critical: rgba(255, 106, 95, 0.65);
-    --row-hover: rgba(255, 215, 140, 0.08);
-    --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-    --card-shadow-hover: 0 16px 40px rgba(0, 0, 0, 0.45);
-    --bounce: cubic-bezier(.34,1.56,.64,1);
   }
 
   * { box-sizing: border-box; }
@@ -103,184 +25,120 @@
   body {
     margin: 0; color: var(--ink); background: var(--page-bg);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    transition: background 0.5s var(--ease), color 0.3s var(--ease);
     min-height: 100vh;
   }
-  .wrap { position: relative; z-index: 1; max-width: 1040px; margin: 0 auto; padding: 28px 20px 72px; }
-
-  /* ---- animated theme background decoration ---- */
-  .theme-decor { position: fixed; inset: 0; overflow: hidden; z-index: 0; pointer-events: none; }
-  .blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.55; display: none; }
-  :root[data-app-theme="gradient"] .blob { display: block; }
-  .blob-1 { width: 480px; height: 480px; background: #7c3aed; top: -140px; left: -120px; animation: blobDrift1 18s ease-in-out infinite; }
-  .blob-2 { width: 420px; height: 420px; background: #2563eb; bottom: -160px; right: -100px; animation: blobDrift2 22s ease-in-out infinite; }
-  .blob-3 { width: 360px; height: 360px; background: #ec4899; top: 45%; left: 62%; animation: blobDrift3 26s ease-in-out infinite; }
-  @keyframes blobDrift1 { 0%, 100% { transform: translate(0,0) scale(1); } 50% { transform: translate(70px, 50px) scale(1.12); } }
-  @keyframes blobDrift2 { 0%, 100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-60px, -40px) scale(1.06); } }
-  @keyframes blobDrift3 { 0%, 100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-50px, 55px) scale(0.92); } }
-
-  .neon-grid {
-    display: none; position: absolute; inset: -50%;
-    background-image: linear-gradient(rgba(0,255,180,0.10) 1px, transparent 1px),
-                       linear-gradient(90deg, rgba(0,255,180,0.10) 1px, transparent 1px);
-    background-size: 42px 42px;
-    animation: gridScroll 14s linear infinite;
-  }
-  :root[data-app-theme="neon"] .neon-grid { display: block; }
-  @keyframes gridScroll { from { transform: translateY(0); } to { transform: translateY(42px); } }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 72px; }
 
   /* ---- top bar ---- */
   .topbar {
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
-    margin-bottom: 6px; border-radius: var(--radius); transition: background 0.4s var(--ease);
+    margin-bottom: 6px; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--border); padding: 14px 20px;
   }
-  :root[data-app-theme="warm"] .topbar {
-    background: linear-gradient(120deg, #caa53d, #1f9d63, #d98a2b, #caa53d);
-    background-size: 300% 300%; animation: gradientShift 9s ease infinite;
-    padding: 16px 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
-  }
-  :root[data-app-theme="warm"] .topbar, :root[data-app-theme="warm"] .topbar h1, :root[data-app-theme="warm"] .topbar .badge {
-    color: #1a1204;
-  }
-  :root[data-app-theme="gradient"] .topbar {
-    background: var(--surface); backdrop-filter: var(--card-blur); border: 1px solid var(--border);
-    padding: 16px 20px;
-  }
-  :root[data-app-theme="neon"] .topbar {
-    background: var(--surface); border: 1px solid var(--border); padding: 16px 20px;
-    box-shadow: var(--card-shadow);
-  }
-  @keyframes gradientShift { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
-  .topbar h1 { font-size: 1.35rem; margin: 0; display: flex; align-items: center; gap: 10px; font-weight: 800; }
+  .topbar h1 { font-size: 1.3rem; margin: 0; display: flex; align-items: center; gap: 10px; font-weight: 800; }
   .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .sub { color: var(--ink-secondary); font-size: 0.85rem; margin: 14px 0 22px; max-width: 70ch; }
 
-  /* ---- theme switcher ---- */
-  .theme-switcher {
-    display: flex; gap: 4px; background: rgba(0,0,0,0.18); border: 1px solid rgba(255,255,255,0.16);
-    border-radius: 999px; padding: 3px;
-  }
-  .theme-switcher button {
-    border: none; background: none; padding: 6px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
-    color: inherit; opacity: 0.75; cursor: pointer; transition: all 0.25s var(--bounce);
-  }
-  .theme-switcher button.active { background: rgba(255,255,255,0.22); opacity: 1; transform: scale(1.05); }
-  .theme-switcher button:hover { opacity: 1; transform: translateY(-1px) scale(1.05); }
-
-  /* ---- status badges (dot carries hue + glow pulse, text stays ink) ---- */
+  /* ---- status badges ---- */
   .badge {
     display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
     font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink);
-    white-space: nowrap; transition: transform 0.2s var(--bounce);
-    font-family: var(--value-font);
+    white-space: nowrap;
   }
-  .badge .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; animation: dotPulse 1.8s ease-in-out infinite; }
-  @keyframes dotPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.55; transform: scale(0.8); } }
-  .badge.good { background: rgba(52,211,153,0.16); } .badge.good .dot { background: var(--good); box-shadow: 0 0 8px var(--glow-good); }
-  .badge.warning { background: rgba(251,191,36,0.18); animation: badgeGlow 1.6s ease-in-out infinite; --glow-color: var(--glow-warning); }
-  .badge.warning .dot { background: var(--warning); box-shadow: 0 0 8px var(--glow-warning); }
-  .badge.critical { background: rgba(251,113,133,0.18); animation: badgeGlow 1.1s ease-in-out infinite; --glow-color: var(--glow-critical); }
-  .badge.critical .dot { background: var(--critical); box-shadow: 0 0 10px var(--glow-critical); }
-  .badge.muted { background: rgba(137,135,129,0.18); color: var(--ink-secondary); } .badge.muted .dot { background: var(--ink-muted); animation: none; }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  /* Category label, not a status -- no dot, no on/off color semantics. */
+  .type-tag {
+    display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
+    font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase;
+    color: var(--ink-secondary); border: 1px solid var(--border); white-space: nowrap;
+  }
+  .badge.good { background: rgba(51,224,138,0.16); } .badge.good .dot { background: var(--good); }
+  .badge.warning { background: rgba(255,207,77,0.18); animation: badgeGlow 1.6s ease-in-out infinite; --glow-color: var(--glow-warning); }
+  .badge.warning .dot { background: var(--warning); }
+  .badge.serious { background: rgba(255,157,77,0.18); animation: badgeGlow 1.3s ease-in-out infinite; --glow-color: var(--glow-serious); }
+  .badge.serious .dot { background: var(--serious); }
+  .badge.critical { background: rgba(255,106,95,0.18); animation: badgeGlow 1.1s ease-in-out infinite; --glow-color: var(--glow-critical); }
+  .badge.critical .dot { background: var(--critical); }
+  .badge.muted { background: rgba(137,135,129,0.16); color: var(--ink-secondary); } .badge.muted .dot { background: var(--ink-muted); }
   @keyframes badgeGlow {
     0%, 100% { box-shadow: 0 0 0 0 var(--glow-color, transparent); }
-    50% { box-shadow: 0 0 16px 3px var(--glow-color, transparent); }
+    50% { box-shadow: 0 0 14px 2px var(--glow-color, transparent); }
   }
 
   /* ---- alert banner (safety-critical; always visible regardless of active tab) ---- */
   .alert-banner {
     display: none; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
-    background: rgba(251,113,133,0.14); border: 1px solid var(--critical); color: var(--ink);
-    padding: 12px 18px; border-radius: 12px; margin-bottom: 18px; font-size: 0.85rem; font-weight: 600;
-    animation: bannerIn 0.4s var(--ease) both, badgeGlow 1.8s ease-in-out infinite;
-    --glow-color: var(--glow-critical);
+    background: rgba(255,106,95,0.14); border: 1px solid var(--critical); color: var(--ink);
+    padding: 12px 18px; border-radius: 10px; margin-bottom: 18px; font-size: 0.85rem; font-weight: 600;
   }
-  @keyframes bannerIn { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
   .alert-banner button { flex: none; }
 
-  /* ---- tabs (gradient pill, animated) ---- */
-  .tabs { display: flex; gap: 6px; margin-bottom: 22px; overflow-x: auto; padding-bottom: 4px; }
+  /* ---- tabs ---- */
+  .tabs { display: flex; gap: 4px; margin-bottom: 22px; overflow-x: auto; padding-bottom: 4px; }
   .tab-btn {
-    padding: 10px 18px; font-size: 0.85rem; font-weight: 700; color: var(--ink-secondary);
+    padding: 9px 16px; font-size: 0.85rem; font-weight: 700; color: var(--ink-secondary);
     background: none; border: none; border-radius: 999px; cursor: pointer; white-space: nowrap;
-    transition: color 0.2s var(--ease), background 0.25s var(--ease), transform 0.25s var(--bounce), box-shadow 0.25s var(--ease);
+    transition: color 0.15s var(--ease), background 0.15s var(--ease);
   }
-  .tab-btn:hover { color: var(--ink); transform: translateY(-2px); }
-  .tab-btn.active { color: #fff; background: var(--btn-gradient); box-shadow: 0 6px 18px var(--glow-accent); transform: translateY(-1px); }
+  .tab-btn:hover { color: var(--ink); background: var(--row-hover); }
+  .tab-btn.active { color: #1a1204; background: var(--accent); }
   .tabpanel { display: none; }
-  .tabpanel.active { display: block; animation: panelIn 0.4s var(--ease) both; }
-  @keyframes panelIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-
-  /* ---- staggered card/tile entrance (only on tab activation, not every WS refresh) ---- */
-  .tabpanel.active .card, .tabpanel.active .stat-tile { animation: cardIn 0.45s var(--ease) both; }
-  .tabpanel.active .card:nth-child(1), .tabpanel.active .stat-tile:nth-child(1) { animation-delay: 0s; }
-  .tabpanel.active .card:nth-child(2), .tabpanel.active .stat-tile:nth-child(2) { animation-delay: .06s; }
-  .tabpanel.active .card:nth-child(3), .tabpanel.active .stat-tile:nth-child(3) { animation-delay: .12s; }
-  .tabpanel.active .card:nth-child(4), .tabpanel.active .stat-tile:nth-child(4) { animation-delay: .18s; }
-  @keyframes cardIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  .tabpanel.active { display: block; }
 
   /* ---- cards & layout ---- */
   .card {
-    background: var(--surface); backdrop-filter: var(--card-blur); -webkit-backdrop-filter: var(--card-blur);
-    border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 16px;
-    box-shadow: var(--card-shadow);
-    transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease), border-color 0.3s var(--ease);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--card-shadow);
   }
-  .card:hover { transform: translateY(-4px); box-shadow: var(--card-shadow-hover); border-color: var(--accent); }
   .card h3 { margin: 0 0 14px; font-size: 0.95rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .card h4 { margin: 18px 0 8px; font-size: 0.8rem; color: var(--ink-secondary); text-transform: uppercase; letter-spacing: 0.03em; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 
   /* ---- stat tiles ---- */
-  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 16px; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 16px; }
   .stat-tile {
-    background: var(--surface); backdrop-filter: var(--card-blur); -webkit-backdrop-filter: var(--card-blur);
-    border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--card-shadow);
-    transition: transform 0.25s var(--bounce), box-shadow 0.25s var(--ease), border-color 0.25s var(--ease);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 18px; box-shadow: var(--card-shadow);
   }
-  .stat-tile:hover { transform: translateY(-3px) scale(1.02); border-color: var(--accent); }
   .stat-tile .label { font-size: 0.72rem; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 8px; }
-  .stat-tile .value { font-size: 1.7rem; font-weight: 800; font-family: var(--value-font); transition: transform 0.15s var(--ease); }
-  .stat-tile.primary .value { font-size: 2.3rem; }
+  .stat-tile .value { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .stat-tile.primary .value { font-size: 2.1rem; }
+  .stat-tile .sub-value { font-size: 0.75rem; color: var(--ink-muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
   .pos { color: var(--pos); } .neg { color: var(--neg); }
-  .value.pos { text-shadow: 0 0 14px var(--glow-pos); } .value.neg { text-shadow: 0 0 14px var(--glow-neg); }
-  @keyframes tickBounce { 0% { transform: scale(1); } 35% { transform: scale(1.1); } 100% { transform: scale(1); } }
-  .value.tick { animation: tickBounce 0.45s var(--bounce); }
 
   label { display: block; font-size: 0.8rem; color: var(--ink-secondary); margin-bottom: 4px; }
   select, button, input[type=text], input[type=number] {
-    font-size: 0.9rem; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border);
+    font-size: 0.9rem; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border);
     background: rgba(255,255,255,0.04); color: var(--ink); font-family: inherit;
-    transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease), transform 0.15s var(--bounce);
   }
   input[type=text], input[type=number], select { width: 100%; }
-  input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow-accent-soft); }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
   button { cursor: pointer; }
-  button:hover { border-color: var(--accent); transform: translateY(-1px); }
-  button.primary {
-    background: var(--btn-gradient); color: white; border: none;
-    box-shadow: 0 4px 16px var(--glow-accent);
-  }
-  button.primary:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 8px 24px var(--glow-accent); }
-  button.primary:active { transform: translateY(0) scale(0.97); }
-  button.danger {
-    background: linear-gradient(135deg, var(--critical), var(--serious)); color: white; border: none;
-    box-shadow: 0 4px 16px var(--glow-critical);
-  }
-  button.danger:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 8px 24px var(--glow-critical); }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #1a1204; border: none; font-weight: 700; }
+  button.danger { background: var(--critical); color: #1a0604; border: none; font-weight: 700; }
+  button.filter-btn { padding: 5px 12px; font-size: 0.82rem; }
+  button.filter-btn.active { background: var(--accent); color: #1a1204; border-color: var(--accent); font-weight: 700; }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+
+  details.advanced { margin-top: 14px; border-top: 1px solid var(--gridline); padding-top: 10px; }
+  details.advanced summary { cursor: pointer; font-size: 0.8rem; color: var(--ink-secondary); font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
+  details.advanced summary:focus-visible { outline: 2px solid var(--accent); }
+  details.advanced .grid { margin-top: 12px; }
+  details.advanced .note { margin-top: 0; margin-bottom: 8px; }
 
   table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
   th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--gridline); font-variant-numeric: tabular-nums; }
   th { color: var(--ink-muted); font-weight: 700; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.02em; }
-  tbody tr { transition: background-color 0.15s var(--ease); }
   tbody tr:hover { background-color: var(--row-hover); }
-  @keyframes rowIn { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+  @keyframes rowIn { from { opacity: 0; } to { opacity: 1; } }
   tr.row-in { animation: rowIn 0.35s var(--ease) both; }
   .empty { color: var(--ink-muted); font-style: italic; padding: 10px 0; }
   .field { margin-bottom: 12px; }
   .note { color: var(--ink-muted); font-size: 0.75rem; margin-top: 10px; line-height: 1.5; }
   .overflow { overflow-x: auto; }
+  .scroll-panel { max-height: 320px; overflow-y: auto; }
+  .scroll-panel thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
@@ -291,12 +149,6 @@
 </style>
 </head>
 <body>
-<div class="theme-decor" aria-hidden="true">
-  <div class="blob blob-1"></div>
-  <div class="blob blob-2"></div>
-  <div class="blob blob-3"></div>
-  <div class="neon-grid"></div>
-</div>
 <div class="wrap">
   <div class="topbar">
     <h1>kite-algo-bot
@@ -306,11 +158,6 @@
       <span id="runner-badge" class="badge muted"><span class="dot"></span>runner</span>
       <span id="breaker-badge" class="badge critical" style="display:none"><span class="dot"></span>circuit breaker tripped</span>
       <span id="reconciliation-badge" class="badge critical" style="display:none"><span class="dot"></span>reconciliation halted</span>
-    </div>
-    <div class="theme-switcher" role="group" aria-label="Dashboard theme">
-      <button id="theme-btn-gradient" onclick="setAppTheme('gradient')">🌈 Gradient</button>
-      <button id="theme-btn-neon" onclick="setAppTheme('neon')">⚡ Neon</button>
-      <button id="theme-btn-warm" onclick="setAppTheme('warm')">🔥 Warm</button>
     </div>
   </div>
   <div class="sub">Paper-trading numbers include a modeled cost sheet (brokerage/STT/exchange/SEBI/stamp-duty/GST + slippage) — not just a raw price delta.</div>
@@ -324,8 +171,11 @@
     <button id="tabbtn-overview" class="tab-btn active" onclick="showTab('overview')">Overview</button>
     <button id="tabbtn-positions" class="tab-btn" onclick="showTab('positions')">Positions</button>
     <button id="tabbtn-watchlist" class="tab-btn" onclick="showTab('watchlist')">Watchlist</button>
+    <button id="tabbtn-futures" class="tab-btn" onclick="showTab('futures')">Futures</button>
+    <button id="tabbtn-options" class="tab-btn" onclick="showTab('options')">Options</button>
     <button id="tabbtn-strategy" class="tab-btn" onclick="showTab('strategy')">Strategy &amp; Config</button>
     <button id="tabbtn-risk" class="tab-btn" onclick="showTab('risk')">Risk &amp; Safety</button>
+    <button id="tabbtn-learning" class="tab-btn" onclick="showTab('learning')">Learning</button>
     <button id="tabbtn-login" class="tab-btn" onclick="showTab('login')">Kite Login</button>
   </nav>
 
@@ -348,19 +198,39 @@
         <div class="label">Open positions</div>
         <div class="value" id="pnl-open-count">—</div>
       </div>
+      <div class="stat-tile">
+        <div class="label">Capital utilization</div>
+        <div class="value" id="capital-utilization">—</div>
+        <div class="sub-value" id="capital-utilization-detail"></div>
+      </div>
     </div>
     <div class="card">
       <div class="note" id="stale-note" style="display:none"></div>
       <div class="note" id="runner-health-line"></div>
+      <div class="note" id="runner-error-line" style="display:none"></div>
     </div>
   </div>
 
   <!-- ================= POSITIONS ================= -->
   <div id="tab-positions" class="tabpanel">
     <div class="card">
+      <div class="actions" style="margin-bottom:0">
+        <span class="note" style="margin:0 8px 0 0">Show:</span>
+        <button id="positions-filter-all" class="filter-btn active" onclick="setPositionsFilter('all')">All</button>
+        <button id="positions-filter-equity_intraday" class="filter-btn" onclick="setPositionsFilter('equity_intraday')">Equity</button>
+        <button id="positions-filter-futures" class="filter-btn" onclick="setPositionsFilter('futures')">Futures</button>
+        <button id="positions-filter-index_options" class="filter-btn" onclick="setPositionsFilter('index_options')">Options</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h3>Open positions</h3>
+      <div class="actions">
+        <button class="danger" onclick="closeAllPositions()">Close all &amp; re-evaluate</button>
+      </div>
+      <div class="note" id="close-all-status"></div>
       <div class="overflow"><table id="open-positions-table">
-        <thead><tr><th>Strategy</th><th>Symbol</th><th>Dir</th><th>Qty</th><th>Entry</th><th>Last</th><th>SL</th><th>Target</th><th>Unrealized</th></tr></thead>
+        <thead><tr><th>Type</th><th>Strategy</th><th>Symbol</th><th>Dir</th><th>Qty</th><th>Entry</th><th>Last</th><th>SL</th><th>Target</th><th>Unrealized</th><th>Est. cost to close</th><th>Est. net P&amp;L if closed</th><th>Lifecycle</th><th></th></tr></thead>
         <tbody></tbody>
       </table></div>
       <div class="empty" id="open-empty">No open positions.</div>
@@ -368,8 +238,8 @@
 
     <div class="card">
       <h3>Recent closed positions</h3>
-      <div class="overflow"><table id="closed-positions-table">
-        <thead><tr><th>Strategy</th><th>Symbol</th><th>Dir</th><th>Qty</th><th>Entry</th><th>Exit</th><th>Costs</th><th>Net P&amp;L</th></tr></thead>
+      <div class="overflow scroll-panel"><table id="closed-positions-table">
+        <thead><tr><th>Type</th><th>Strategy</th><th>Symbol</th><th>Dir</th><th>Qty</th><th>Entry</th><th>Exit</th><th>Costs</th><th>Net P&amp;L</th></tr></thead>
         <tbody></tbody>
       </table></div>
       <div class="empty" id="closed-empty">No closed positions yet.</div>
@@ -380,7 +250,7 @@
   <div id="tab-watchlist" class="tabpanel">
     <div class="card">
       <h3>Auto-selection <span id="auto-select-status-badge" class="badge muted"><span class="dot"></span>off</span></h3>
-      <div class="note" style="margin-top:0">When on, the bot ignores the fixed Tradingsymbol on the Strategy &amp; Config tab and instead periodically screens the watchlist below (liquidity + volatility filter, then any of the 5 strategies for an entry signal), holding positions in up to the concurrency cap at once.</div>
+      <div class="note" style="margin-top:0">When on, the bot ignores the fixed Tradingsymbol on the Strategy &amp; Config tab and instead periodically screens the watchlist below (liquidity + volatility filter, then any enabled equity strategy for an entry signal), holding positions in up to the concurrency cap at once.</div>
       <div class="grid">
         <div class="field">
           <label for="auto-select-enabled">Auto-selection</label>
@@ -418,8 +288,8 @@
     </div>
 
     <div class="card">
-      <h3>Candidate watchlist</h3>
-      <div class="note" style="margin-top:0">A curated list only — the bot never considers a stock outside this list. Add symbols yourself, or populate a Nifty50-style starter list to edit from here.</div>
+      <h3>Candidate watchlist <span class="type-tag">Equity</span></h3>
+      <div class="note" style="margin-top:0">A curated list only — the bot never considers a stock outside this list. Add symbols yourself, or populate a Nifty50-style starter list to edit from here. <strong>Enable/Disable</strong>: disabling a symbol that's currently active closes it out and stops trading it within a few seconds; disabling one that isn't active just keeps it from being picked up in future screening cycles.</div>
       <div class="grid">
         <div class="field">
           <label for="watchlist-symbol">Tradingsymbol</label>
@@ -437,7 +307,7 @@
       </div>
       <div class="note" id="watchlist-status"></div>
       <div class="overflow"><table id="watchlist-table">
-        <thead><tr><th>Symbol</th><th>Exchange</th><th>Source</th><th>Enabled</th><th>Active</th><th>Today's screening</th><th></th></tr></thead>
+        <thead><tr><th>Symbol</th><th>Exchange</th><th>Source</th><th>Enabled</th><th>Active</th><th>Position</th><th>Today's screening</th><th></th></tr></thead>
         <tbody></tbody>
       </table></div>
       <div class="empty" id="watchlist-empty">Watchlist is empty.</div>
@@ -447,7 +317,7 @@
       <h3>Currently active instruments</h3>
       <div class="note" style="margin-top:0" id="selection-slots-note"></div>
       <div class="overflow"><table id="active-instruments-table">
-        <thead><tr><th>Symbol</th><th>Promoted at</th><th>Promoted by</th><th>Avg volume</th><th>ATR %</th><th>Open position</th></tr></thead>
+        <thead><tr><th>Symbol</th><th>Promoted at</th><th>Promoted by</th><th>Avg volume</th><th>ATR %</th><th>Open position</th><th>Current standing (last re-rank)</th></tr></thead>
         <tbody></tbody>
       </table></div>
       <div class="empty" id="active-instruments-empty">No instruments actively selected yet.</div>
@@ -455,21 +325,148 @@
     </div>
   </div>
 
-  <!-- ================= STRATEGY & CONFIG ================= -->
-  <div id="tab-strategy" class="tabpanel">
+  <!-- ================= FUTURES ================= -->
+  <div id="tab-futures" class="tabpanel">
     <div class="card">
-      <h3>Controls</h3>
+      <h3>Index Futures <span class="type-tag">Futures</span> <span id="futures-status-badge" class="badge muted"><span class="dot"></span>off</span></h3>
+      <div class="note" style="margin-top:0">When on, each enabled index below is kept on its current-month NFO futures contract, rolling automatically as expiry approaches. No ranking among alternatives — this just decides WHICH contract each enabled index trades right now; the 5 futures strategies (ORB, VWAP Pullback, Supertrend Trend, EMA Alignment, Momentum Breakout) compete to open positions on it exactly like the legacy single-instrument mode.</div>
       <div class="grid">
         <div class="field">
-          <label for="instrument-mode">Instrument mode</label>
-          <select id="instrument-mode" onchange="onInstrumentModeChange(false)">
-            {% for m in instrument_modes %}
-            <option value="{{ m }}" {% if m == config.instrument_mode.value %}selected{% endif %}>{{ m }}</option>
-            {% endfor %}
+          <label for="futures-enabled">Futures module</label>
+          <select id="futures-enabled">
+            <option value="false" {% if not config.futures_enabled %}selected{% endif %}>Off</option>
+            <option value="true" {% if config.futures_enabled %}selected{% endif %}>On</option>
           </select>
         </div>
         <div class="field">
-          <label for="active-strategy">Active strategy (for NEW entries only)</label>
+          <label for="futures-rollover-days">Roll over N days before expiry</label>
+          <input id="futures-rollover-days" type="number" min="0" value="{{ config.futures_rollover_days_before_expiry }}">
+        </div>
+      </div>
+      <div class="actions"><button class="primary" onclick="applyFuturesConfig()">Apply</button></div>
+
+      <details class="advanced">
+        <summary>Advanced: risk pool, holding cap, sizing</summary>
+        <div class="note">Every field below is optional and defaults to unset — leave blank to keep Futures sharing the single portfolio-wide capital/position pool and risk sizing set on the Risk &amp; Safety tab. Set any of these to give Futures its own isolated ceiling instead.</div>
+        <div class="grid">
+          <div class="field">
+            <label for="futures-max-capital-allocated">Isolated max capital allocated (₹)</label>
+            <input id="futures-max-capital-allocated" type="number" min="0" placeholder="shared pool" value="{{ config.futures_max_capital_allocated if config.futures_max_capital_allocated is not none else '' }}">
+          </div>
+          <div class="field">
+            <label for="futures-max-concurrent-positions">Isolated max concurrent positions</label>
+            <input id="futures-max-concurrent-positions" type="number" min="1" placeholder="shared pool" value="{{ config.futures_max_concurrent_positions if config.futures_max_concurrent_positions is not none else '' }}">
+          </div>
+          <div class="field">
+            <label for="futures-max-holding-minutes">Max holding time (minutes)</label>
+            <input id="futures-max-holding-minutes" type="number" min="1" placeholder="unlimited" value="{{ config.futures_max_holding_minutes if config.futures_max_holding_minutes is not none else '' }}">
+          </div>
+          <div class="field">
+            <label for="futures-risk-per-trade-pct">Risk per trade (fraction of capital)</label>
+            <input id="futures-risk-per-trade-pct" type="number" min="0" max="1" step="0.001" placeholder="capital-cap sizing only" value="{{ config.futures_risk_per_trade_pct if config.futures_risk_per_trade_pct is not none else '' }}">
+          </div>
+        </div>
+        <div class="actions"><button class="primary" onclick="applyFuturesConfig()">Apply</button></div>
+      </details>
+    </div>
+
+    <div class="card">
+      <h3>Indices</h3>
+      <div class="note" style="margin-top:0">A fixed list — unlike equity's watchlist, indices aren't added/removed, only enabled or disabled.</div>
+      <div class="overflow"><table id="futures-table">
+        <thead><tr><th>Index</th><th>Enabled</th><th>Active</th><th>Position</th><th>Contract</th><th>Expiry</th><th>Rollovers</th><th>Last decision</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <!-- ================= OPTIONS ================= -->
+  <div id="tab-options" class="tabpanel">
+    <div class="card">
+      <h3>Index Options <span class="type-tag">Options</span> <span id="options-status-badge" class="badge muted"><span class="dot"></span>off</span></h3>
+      <div class="note" style="margin-top:0">Long option buying only. Each enabled index's signals come from its underlying NFO futures contract (same one the Futures module would use) — the 4 options strategies (ORB, VWAP Pullback, Volatility Expansion, Trend Following) analyze THAT contract's candles, and a BUY view buys an ATM/ITM/OTM/DELTA CE while a SELL view buys a PE instead of trading the future directly. Kite itself provides no Greeks/IV — ATM/ITM/OTM select by strike distance only; DELTA selection and the Greeks/IV shown per position below are computed locally (Black-Scholes) from each contract's own quoted premium at entry.</div>
+      <div class="grid">
+        <div class="field">
+          <label for="options-enabled">Options module</label>
+          <select id="options-enabled">
+            <option value="false" {% if not config.options_enabled %}selected{% endif %}>Off</option>
+            <option value="true" {% if config.options_enabled %}selected{% endif %}>On</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="options-strike-selection">Strike selection</label>
+          <select id="options-strike-selection" onchange="onOptionsStrikeSelectionChange()">
+            <option value="ATM" {% if config.options_strike_selection == 'ATM' %}selected{% endif %}>ATM</option>
+            <option value="ITM" {% if config.options_strike_selection == 'ITM' %}selected{% endif %}>ITM</option>
+            <option value="OTM" {% if config.options_strike_selection == 'OTM' %}selected{% endif %}>OTM</option>
+            <option value="DELTA" {% if config.options_strike_selection == 'DELTA' %}selected{% endif %}>Delta</option>
+          </select>
+        </div>
+        <div class="field" id="options-strike-offset-field">
+          <label for="options-strike-offset">Strikes from ATM</label>
+          <input id="options-strike-offset" type="number" min="0" value="{{ config.options_strike_offset }}">
+        </div>
+        <div class="field" id="options-target-delta-field" style="display:none">
+          <label for="options-target-delta">Target |delta|</label>
+          <input id="options-target-delta" type="number" min="0" max="1" step="0.01" value="{{ config.options_target_delta }}">
+        </div>
+        <div class="field">
+          <label for="options-expiry-preference">Expiry</label>
+          <select id="options-expiry-preference">
+            <option value="weekly" {% if config.options_expiry_preference == 'weekly' %}selected{% endif %}>Weekly</option>
+            <option value="monthly" {% if config.options_expiry_preference == 'monthly' %}selected{% endif %}>Monthly</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="options-rollover-days">Roll signal contract over N days before expiry</label>
+          <input id="options-rollover-days" type="number" min="0" value="{{ config.options_rollover_days_before_expiry }}">
+        </div>
+      </div>
+      <div class="actions"><button class="primary" onclick="applyOptionsConfig()">Apply</button></div>
+
+      <details class="advanced">
+        <summary>Advanced: risk pool, holding cap, sizing</summary>
+        <div class="note">Every field below is optional and defaults to unset — leave blank to keep Options sharing the single portfolio-wide capital/position pool and risk sizing set on the Risk &amp; Safety tab. Set any of these to give Options its own isolated ceiling instead.</div>
+        <div class="grid">
+          <div class="field">
+            <label for="options-max-capital-allocated">Isolated max capital allocated (₹)</label>
+            <input id="options-max-capital-allocated" type="number" min="0" placeholder="shared pool" value="{{ config.options_max_capital_allocated if config.options_max_capital_allocated is not none else '' }}">
+          </div>
+          <div class="field">
+            <label for="options-max-concurrent-positions">Isolated max concurrent positions</label>
+            <input id="options-max-concurrent-positions" type="number" min="1" placeholder="shared pool" value="{{ config.options_max_concurrent_positions if config.options_max_concurrent_positions is not none else '' }}">
+          </div>
+          <div class="field">
+            <label for="options-max-holding-minutes">Max holding time (minutes)</label>
+            <input id="options-max-holding-minutes" type="number" min="1" placeholder="180 (default)" value="{{ config.options_max_holding_minutes if config.options_max_holding_minutes is not none else '' }}">
+          </div>
+          <div class="field">
+            <label for="options-risk-per-trade-pct">Risk per trade (fraction of capital)</label>
+            <input id="options-risk-per-trade-pct" type="number" min="0" max="1" step="0.001" placeholder="capital-cap sizing only" value="{{ config.options_risk_per_trade_pct if config.options_risk_per_trade_pct is not none else '' }}">
+          </div>
+        </div>
+        <div class="actions"><button class="primary" onclick="applyOptionsConfig()">Apply</button></div>
+      </details>
+    </div>
+
+    <div class="card">
+      <h3>Indices</h3>
+      <div class="note" style="margin-top:0">A fixed list, same convention as Futures. An index can have several option positions open at once — one per strategy that fired.</div>
+      <div class="overflow"><table id="options-table">
+        <thead><tr><th>Index</th><th>Enabled</th><th>Active</th><th>Signal contract</th><th>Expiry</th><th>Rollovers</th><th>Open positions</th><th>Last decision</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <!-- ================= STRATEGY & CONFIG ================= -->
+  <div id="tab-strategy" class="tabpanel">
+    <div class="card">
+      <h3>General</h3>
+      <div class="note" style="margin-top:0">These apply regardless of which instrument mode is trading.</div>
+      <div class="grid">
+        <div class="field">
+          <label for="active-strategy">Active strategy (for NEW entries only, legacy single-instrument mode)</label>
           <select id="active-strategy">
             {% for s in available_strategies %}
             <option value="{{ s }}" {% if s == config.active_strategy %}selected{% endif %}>{{ s }}</option>
@@ -485,18 +482,6 @@
           </select>
         </div>
         <div class="field">
-          <label for="exchange">Exchange</label>
-          <select id="exchange"></select>
-        </div>
-        <div class="field">
-          <label for="tradingsymbol">Tradingsymbol</label>
-          <input id="tradingsymbol" type="text" value="{{ config.tradingsymbol }}">
-        </div>
-        <div class="field">
-          <label for="lot-size">Lot size</label>
-          <input id="lot-size" type="number" min="1" value="{{ config.lot_size }}">
-        </div>
-        <div class="field">
           <label for="bar-timeframe">Bar timeframe (minutes)</label>
           <input id="bar-timeframe" type="number" min="1" value="{{ config.bar_timeframe_minutes }}">
         </div>
@@ -508,17 +493,76 @@
           </select>
         </div>
       </div>
-      <div class="actions"><button class="primary" onclick="applyConfig()">Apply</button></div>
-      <div class="note">Switching strategy only changes who gets consulted for new entries — any already-open position keeps being managed by whichever strategy opened it. Switching to "live" places real orders; you'll be asked to confirm.</div>
-      <div class="note">Instrument mode drives the fields below it: <strong>Exchange</strong>'s options are constrained to what's actually valid for that mode (NSE/BSE for equity, NFO/BFO for options/futures), and <strong>Lot size</strong> is locked to 1 for equity and unlocked (with a reminder to set the contract's real published lot size) for options/futures.</div>
-      <div class="note">For index options/futures, the bot does NOT auto-select a strike or expiry — type the exact tradingsymbol yourself (e.g. <code>NIFTY25JUL24800CE</code>) and set lot size to the contract's published lot size (e.g. NIFTY's), not 1. Tradingsymbol/exchange/lot-size/bar-timeframe changes take effect the next time the engine (re)starts — the live market-data subscription isn't swapped on the fly.</div>
+      <div class="actions"><button class="primary" onclick="applyGeneralConfig()">Apply</button></div>
+      <div class="note">Switching strategy only changes who gets consulted for new entries in legacy single-instrument mode (below) — any already-open position keeps being managed by whichever strategy opened it. Switching to "live" places real orders; you'll be asked to confirm. Bar timeframe takes effect the next time the engine (re)starts.</div>
+    </div>
+
+    <div class="card">
+      <h3>AI Learning providers</h3>
+      <div class="note" style="margin-top:0">API keys for the Learning tab's AI analysis (free-tier providers — OpenRouter, Groq, Gemini). Stored encrypted in the database, not in a config file, so they can be set here on a live deployment without shell access. Only one provider needs a key to enable analysis; the connector falls back through whichever ones are configured. Keys are never shown back once saved — leave a field blank to keep its current key unchanged.</div>
+      <div class="grid">
+        <div class="field">
+          <label for="learning-key-openrouter">OpenRouter API key <span id="learning-key-openrouter-badge" class="badge muted"><span class="dot"></span>not set</span></label>
+          <input id="learning-key-openrouter" type="password" placeholder="leave blank to keep unchanged" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="learning-key-groq">Groq API key <span id="learning-key-groq-badge" class="badge muted"><span class="dot"></span>not set</span></label>
+          <input id="learning-key-groq" type="password" placeholder="leave blank to keep unchanged" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="learning-key-gemini">Gemini API key <span id="learning-key-gemini-badge" class="badge muted"><span class="dot"></span>not set</span></label>
+          <input id="learning-key-gemini" type="password" placeholder="leave blank to keep unchanged" autocomplete="off">
+        </div>
+      </div>
+      <div class="actions"><button class="primary" onclick="saveLearningCredentials()">Save keys</button></div>
+      <div class="note" id="learning-credentials-status"></div>
+    </div>
+
+    <div class="card">
+      <h3>Legacy single-instrument mode</h3>
+      <div class="note" style="margin-top:0">Only meaningful when Auto-selection, Futures, and Options are all off — trades exactly one instrument you name here, with no auto-selected strike/expiry. If any of those three modules are on, this is ignored for whatever they're managing. "Index options" isn't offered below: the engine dispatches purely by exchange here, so a manually-typed NFO/BFO tradingsymbol always runs as a futures-style instrument regardless — use the dedicated Options tab for real options (auto-managed strike/expiry/Greeks).</div>
+      <div class="grid">
+        <div class="field">
+          <label for="instrument-mode">Instrument mode</label>
+          <select id="instrument-mode" onchange="onInstrumentModeChange(false)">
+            {% for m in instrument_modes %}
+            {% if m != 'index_options' %}
+            <option value="{{ m }}" {% if m == config.instrument_mode.value %}selected{% endif %}>{{ m }}</option>
+            {% endif %}
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="exchange">Exchange</label>
+          <select id="exchange"></select>
+        </div>
+        <div class="field">
+          <label for="tradingsymbol">Tradingsymbol</label>
+          <input id="tradingsymbol" type="text" value="{{ config.tradingsymbol }}">
+        </div>
+        <div class="field">
+          <label for="lot-size">Lot size</label>
+          <input id="lot-size" type="number" min="1" value="{{ config.lot_size }}">
+        </div>
+      </div>
+      <div class="actions"><button class="primary" onclick="applyLegacyInstrumentConfig()">Apply</button></div>
+      <div class="note">Instrument mode drives the fields above it: <strong>Exchange</strong>'s options are constrained to what's actually valid for that mode (NSE/BSE for equity, NFO/BFO for futures), and <strong>Lot size</strong> is locked to 1 for equity and unlocked (with a reminder to set the contract's real published lot size) for futures. For a manually-typed futures contract, use its exact tradingsymbol (e.g. <code>NIFTY25JULFUT</code>). Changes here take effect the next time the engine (re)starts — the live market-data subscription isn't swapped on the fly.</div>
+    </div>
+
+    <div class="card">
+      <h3>Stop-loss configuration</h3>
+      <div class="note" style="margin-top:0">Which trailing-stop kind each strategy uses (app/strategy/stop_loss.py) — a code-level default per strategy, not something editable from here. "Fixed" means a static stop/target set at entry, never adjusted afterward; every other kind recalculates and tightens every bar close, never loosens.</div>
+      <div class="overflow"><table id="stop-loss-config-table">
+        <thead><tr><th>Strategy</th><th>Module</th><th>Kind</th><th>Parameters</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
     </div>
 
     <div class="card">
       <h3>Adaptive strategy selection <span id="adaptive-status-badge" class="badge muted"><span class="dot"></span>off</span></h3>
       <div class="note" style="margin-top:0">Runs every enabled strategy in shadow/paper mode and, once per day, activates the best-scoring strategy that has cleared the eligibility floor (20+ distinct trading days AND 50+ trades in a rolling 90-day window). Below that floor a strategy is simply not eligible yet, regardless of adaptive mode — this is what keeps the layer inert until real paper-trading history accumulates.</div>
       <div class="overflow"><table id="adaptive-scores-table">
-        <thead><tr><th>Strategy</th><th>Active</th><th>Trades</th><th>Trading days</th><th>Eligible</th><th>Score</th></tr></thead>
+        <thead><tr><th>Strategy</th><th>Active</th><th>Trades</th><th>Trading days</th><th>Eligible</th><th>Mean daily P&amp;L</th><th>Daily volatility</th><th>Max drawdown</th><th>Score</th></tr></thead>
         <tbody></tbody>
       </table></div>
       <h4>Recent switches</h4>
@@ -539,11 +583,23 @@
           <input id="max-capital-allocated" type="number" value="{{ config.max_capital_allocated }}"></div>
         <div class="field"><label for="max-capital-per-trade">Max capital per trade (₹)</label>
           <input id="max-capital-per-trade" type="number" value="{{ config.max_capital_per_trade }}"></div>
+        <div class="field"><label for="risk-per-trade-pct">Risk per trade (fraction of capital)</label>
+          <input id="risk-per-trade-pct" type="number" min="0" max="1" step="0.001" placeholder="capital-cap sizing only" value="{{ config.risk_per_trade_pct if config.risk_per_trade_pct is not none else '' }}"></div>
         <div class="field"><label for="max-concurrent-positions">Max concurrent positions</label>
           <input id="max-concurrent-positions" type="number" value="{{ config.max_concurrent_positions }}"></div>
         <div class="field"><label for="daily-loss-limit">Daily loss circuit breaker (₹)</label>
           <input id="daily-loss-limit" type="number" value="{{ config.daily_loss_limit }}"></div>
+        <div class="field">
+          <label for="stale-loss-exit-enabled">Stale-loss exit</label>
+          <select id="stale-loss-exit-enabled">
+            <option value="true" {% if config.stale_loss_exit_enabled %}selected{% endif %}>On</option>
+            <option value="false" {% if not config.stale_loss_exit_enabled %}selected{% endif %}>Off</option>
+          </select>
+        </div>
+        <div class="field"><label for="stale-loss-minutes">Stale-loss threshold (minutes)</label>
+          <input id="stale-loss-minutes" type="number" min="1" value="{{ config.stale_loss_minutes }}"></div>
       </div>
+      <div class="note" style="margin-top:0">These are the shared, portfolio-wide limits every instrument competes against by default. Futures/Options can each be given their own isolated capital/position pool and risk-per-trade sizing instead — see the Advanced section on their own tabs. <strong>Risk per trade</strong>: leave blank to size purely off the flat capital-per-trade cap above (today's default); set it (e.g. 0.01 for 1%) to instead size each entry so a stop-loss hit loses at most that fraction of Max capital allocated — only takes effect for strategies that actually set a stop-loss on entry (orb, supertrend/equity_trend_following do; ema_crossover deliberately doesn't, so it keeps capital-cap sizing regardless). Stale-loss exit: any open position continuously underwater for the threshold above — without yet hitting its own stop-loss — is force-closed, independent of which strategy owns it.</div>
       <div class="actions"><button class="primary" onclick="applyRiskLimits()">Save limits</button></div>
     </div>
 
@@ -555,6 +611,65 @@
         <button class="danger" id="reset-reconciliation-btn" style="display:none" onclick="resetReconciliation()">Clear reconciliation halt</button>
       </div>
       <div class="empty" id="safety-all-clear">No active safety trips.</div>
+    </div>
+  </div>
+
+  <!-- ================= LEARNING ================= -->
+  <div id="tab-learning" class="tabpanel">
+    <div class="card">
+      <h3>Trade dataset &amp; AI analysis</h3>
+      <div class="note" style="margin-top:0">Exports completed trades (plus a portfolio/risk context snapshot) and sends them to a configured free AI provider for review. This never modifies strategies or code itself — it only produces suggestions for a developer to review and hand to Claude Code. Runs automatically once a day; use the button below to run it on demand.</div>
+      <div class="actions">
+        <a href="/api/learning/export.csv"><button>Export trade dataset (CSV)</button></a>
+        <button class="primary" onclick="runAiAnalysisNow()">Run AI analysis now</button>
+      </div>
+      <div class="note" id="learning-analysis-status"></div>
+      <div class="overflow"><table id="learning-runs-table">
+        <thead><tr><th>Started</th><th>Trigger</th><th>Status</th><th>Provider</th><th>Model</th><th>Recommendations</th><th>Error</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="empty" id="learning-runs-empty">No analysis runs yet.</div>
+    </div>
+
+    <div class="card">
+      <h3>Improvement recommendations</h3>
+      <div class="note" style="margin-top:0">Review each suggestion, edit its Claude-ready prompt if needed, then copy it into a Claude Code session yourself — nothing here is ever applied automatically.</div>
+      <div class="grid">
+        <div class="field">
+          <label for="learning-filter-status">Status</label>
+          <select id="learning-filter-status" onchange="loadRecommendations()">
+            <option value="">All</option>
+            <option value="new">New</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="implemented">Implemented</option>
+            <option value="archived">Archived</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="learning-filter-priority">Priority</label>
+          <select id="learning-filter-priority" onchange="loadRecommendations()">
+            <option value="">All</option>
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Low">Low</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="learning-sort">Sort by</label>
+          <select id="learning-sort" onchange="loadRecommendations()">
+            <option value="created_at_desc">Newest first</option>
+            <option value="created_at_asc">Oldest first</option>
+            <option value="confidence_desc">Confidence</option>
+            <option value="priority_desc">Priority</option>
+          </select>
+        </div>
+      </div>
+      <div class="overflow"><table id="recommendations-table">
+        <thead><tr><th>Created</th><th>Priority</th><th>Confidence</th><th>Provider</th><th>Category</th><th>Affected modules</th><th>Summary</th><th>Status</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="empty" id="recommendations-empty">No recommendations yet — run an analysis above once at least one AI provider is configured.</div>
     </div>
   </div>
 
@@ -580,28 +695,16 @@
 </div>
 
 <script>
-const APP_THEMES = ['gradient', 'neon', 'warm'];
-function setAppTheme(name) {
-  document.documentElement.setAttribute('data-app-theme', name);
-  try { localStorage.setItem('kite-dashboard-theme', name); } catch (e) {}
-  for (const t of APP_THEMES) {
-    document.getElementById('theme-btn-' + t).classList.toggle('active', t === name);
-  }
-}
-setAppTheme(document.documentElement.getAttribute('data-app-theme') || 'warm');
-
 // Instrument mode -> Exchange -> Lot size/Tradingsymbol hierarchy: each field's
 // available options/behavior are driven entirely by what's selected in the
 // field before it, so the UI itself can't produce the NSE+futures / lot_size=1
 // mismatches the backend now also rejects (defense in depth, not either/or).
 const EXCHANGE_OPTIONS_BY_INSTRUMENT_MODE = {
   equity_intraday: ['NSE', 'BSE'],
-  index_options: ['NFO', 'BFO'],
   futures: ['NFO', 'BFO'],
 };
 const TRADINGSYMBOL_PLACEHOLDER_BY_INSTRUMENT_MODE = {
   equity_intraday: 'e.g. RELIANCE',
-  index_options: 'e.g. NIFTY25JUL24800CE',
   futures: 'e.g. RELIANCE25JULFUT',
 };
 
@@ -643,7 +746,17 @@ document.getElementById('exchange').value = "{{ config.exchange }}";
 document.getElementById('lot-size').value = {{ config.lot_size }};
 document.getElementById('lot-size').disabled = document.getElementById('instrument-mode').value === 'equity_intraday';
 
-const TABS = ['overview', 'positions', 'watchlist', 'strategy', 'risk', 'login'];
+// Strike-offset (ATM/ITM/OTM) and target-delta (DELTA) are mutually exclusive
+// inputs for the same underlying idea ("which strike") -- only one is ever
+// relevant depending on the selected strike-selection mode.
+function onOptionsStrikeSelectionChange() {
+  const isDelta = document.getElementById('options-strike-selection').value === 'DELTA';
+  document.getElementById('options-strike-offset-field').style.display = isDelta ? 'none' : 'block';
+  document.getElementById('options-target-delta-field').style.display = isDelta ? 'block' : 'none';
+}
+onOptionsStrikeSelectionChange();
+
+const TABS = ['overview', 'positions', 'watchlist', 'futures', 'options', 'strategy', 'risk', 'learning', 'login'];
 function showTab(name) {
   for (const t of TABS) {
     document.getElementById('tab-' + t).classList.toggle('active', t === name);
@@ -651,12 +764,27 @@ function showTab(name) {
   }
   try { localStorage.setItem('kite-dashboard-tab', name); } catch (e) {}
   if (name === 'watchlist') loadWatchlistTab();
+  if (name === 'futures') loadFuturesTab();
+  if (name === 'options') loadOptionsTab();
+  if (name === 'strategy') { loadStopLossConfig(); loadLearningCredentialsStatus(); }
+  if (name === 'learning') loadLearningTab();
 }
 showTab((() => { try { return localStorage.getItem('kite-dashboard-tab'); } catch (e) { return null; } })() || 'overview');
 setInterval(() => { if (document.getElementById('tab-watchlist').classList.contains('active')) loadWatchlistTab(); }, 5000);
+setInterval(() => { if (document.getElementById('tab-futures').classList.contains('active')) loadFuturesTab(); }, 5000);
+setInterval(() => { if (document.getElementById('tab-options').classList.contains('active')) loadOptionsTab(); }, 5000);
 
 function fmt(n) { return (n === null || n === undefined) ? '—' : Number(n).toFixed(2); }
+function fmtPct(n) { return (n === null || n === undefined) ? '—' : (Number(n) * 100).toFixed(1) + '%'; }
 function pnlClass(n) { return n > 0 ? 'pos' : (n < 0 ? 'neg' : ''); }
+// Sends null for an empty optional numeric field (clears a config override)
+// rather than NaN, since RuntimeConfig's per-mode overrides are all Optional
+// and None-means-"no override" -- see app/dashboard/api.py's ConfigUpdate.
+function numOrNull(id, isInt) {
+  const raw = document.getElementById(id).value;
+  if (raw === '') return null;
+  return isInt ? parseInt(raw, 10) : parseFloat(raw);
+}
 
 // The backend serializes naive UTC timestamps (Python's datetime.utcnow(),
 // no timezone suffix) — passed straight to `new Date(...)`, a browser
@@ -684,32 +812,31 @@ function setBadge(el, level, text) {
   el.innerHTML = '<span class="dot"></span>' + text;
 }
 
-// Animates a stat-tile's number from its last rendered value to the new one,
-// and gives it a little "tick" bounce — the one animation that deliberately
-// DOES replay on every ~2s WebSocket push (unlike table rows, see below),
-// since it mirrors how a real trading ticker feels rather than a distraction.
-const _lastValues = {};
-function animateNumber(el, newValue, prefix) {
-  const key = el.id;
-  const from = _lastValues[key] !== undefined ? _lastValues[key] : newValue;
-  _lastValues[key] = newValue;
-  if (from === newValue || isNaN(from) || isNaN(newValue)) {
-    el.textContent = prefix + fmt(newValue);
-    return;
+function minutesSince(isoString) {
+  const date = _toIstDate(isoString);
+  return date ? Math.max(0, Math.round((Date.now() - date.getTime()) / 60000)) : null;
+}
+
+// Combines two independent, backend-enforced lifecycle rules for one open
+// position into a single glanceable cell: how long it's been held vs. its
+// effective_holding_cap_minutes (app/execution/holding_period_exit.py —
+// None means that instrument mode has no cap), and, separately, how long
+// it's been continuously underwater (app/execution/stale_loss_exit.py's
+// own loss_since column) if at all. Neither value is computed here from
+// scratch — both are the exact fields the enforcing code itself reads.
+function renderLifecycle(p) {
+  const held = minutesSince(p.entry_time);
+  let heldHtml = held === null ? '—' : `held ${held}m`;
+  if (held !== null && p.effective_holding_cap_minutes) {
+    const pct = held / p.effective_holding_cap_minutes;
+    const style = pct >= 1 ? 'color:var(--neg)' : (pct >= 0.8 ? 'color:var(--warning)' : '');
+    heldHtml = `<span style="${style}">held ${held} / ${p.effective_holding_cap_minutes}m</span>`;
   }
-  el.classList.remove('tick');
-  void el.offsetWidth; // restart the CSS animation even if it's already mid-run
-  el.classList.add('tick');
-  const duration = 500;
-  const start = performance.now();
-  function tick(now) {
-    const t = Math.min(1, (now - start) / duration);
-    const eased = 1 - Math.pow(1 - t, 3);
-    el.textContent = prefix + fmt(from + (newValue - from) * eased);
-    if (t < 1) requestAnimationFrame(tick);
-    else el.textContent = prefix + fmt(newValue);
-  }
-  requestAnimationFrame(tick);
+  const underwaterMinutes = p.loss_since ? minutesSince(p.loss_since) : null;
+  const underwaterHtml = underwaterMinutes === null
+    ? ''
+    : `<div style="margin:2px 0 0; font-size:0.75rem; color:var(--neg)">underwater ${underwaterMinutes}m</div>`;
+  return heldHtml + underwaterHtml;
 }
 
 // Table rows fade in the first time a table is populated (page load / tab
@@ -731,7 +858,20 @@ const RUNNER_STATE_BADGE = {
   stopped: ['muted', 'runner: stopped'],
 };
 
+const INSTRUMENT_TYPE_LABEL = {equity_intraday: 'Equity', futures: 'Futures', index_options: 'Options'};
+let positionsFilter = 'all';
+let _lastSnapshot = null;
+
+function setPositionsFilter(mode) {
+  positionsFilter = mode;
+  for (const key of ['all', 'equity_intraday', 'futures', 'index_options']) {
+    document.getElementById(`positions-filter-${key}`).classList.toggle('active', key === mode);
+  }
+  if (_lastSnapshot) render(_lastSnapshot);
+}
+
 function render(snapshot) {
+  _lastSnapshot = snapshot;
   const status = snapshot.status, pnl = snapshot.pnl, positions = snapshot.positions;
 
   const modeBadge = document.getElementById('mode-badge');
@@ -768,14 +908,27 @@ function render(snapshot) {
   setBadge(runnerBadge, runnerLevel, runnerText);
   const lastTick = runner.last_tick_at ? formatIstTime(runner.last_tick_at) : 'never';
   document.getElementById('runner-health-line').textContent = `Runner state: ${runner.state} · last tick: ${lastTick}`;
+  const errorLine = document.getElementById('runner-error-line');
+  if (runner.last_error) {
+    errorLine.style.display = 'block';
+    errorLine.textContent = 'Last runner error: ' + runner.last_error;
+  } else {
+    errorLine.style.display = 'none';
+  }
 
-  animateNumber(document.getElementById('pnl-total'), pnl.total_today, '₹');
+  document.getElementById('pnl-total').textContent = '₹' + fmt(pnl.total_today);
   document.getElementById('pnl-total').className = 'value ' + pnlClass(pnl.total_today);
-  animateNumber(document.getElementById('pnl-realized'), pnl.realized_today, '₹');
+  document.getElementById('pnl-realized').textContent = '₹' + fmt(pnl.realized_today);
   document.getElementById('pnl-realized').className = 'value ' + pnlClass(pnl.realized_today);
-  animateNumber(document.getElementById('pnl-unrealized'), pnl.unrealized, '₹');
+  document.getElementById('pnl-unrealized').textContent = '₹' + fmt(pnl.unrealized);
   document.getElementById('pnl-unrealized').className = 'value ' + pnlClass(pnl.unrealized);
   document.getElementById('pnl-open-count').textContent = pnl.open_position_count;
+
+  const util = pnl.capital_utilization;
+  if (util) {
+    document.getElementById('capital-utilization').textContent = fmtPct(util.utilization_pct);
+    document.getElementById('capital-utilization-detail').textContent = `₹${fmt(util.total_deployed)} of ₹${fmt(util.max_capital_allocated)}`;
+  }
 
   const staleNote = document.getElementById('stale-note');
   if (pnl.stale_unrealized_count > 0) {
@@ -786,15 +939,23 @@ function render(snapshot) {
   }
 
   const openBody = document.querySelector('#open-positions-table tbody');
-  const openFirstTime = firstPopulation('open-positions-table', positions.open);
+  const openRows = positions.open.filter((p) => positionsFilter === 'all' || p.instrument_mode === positionsFilter);
+  const openFirstTime = firstPopulation('open-positions-table', openRows);
   openBody.innerHTML = '';
-  document.getElementById('open-empty').style.display = positions.open.length ? 'none' : 'block';
-  for (const p of positions.open) {
+  document.getElementById('open-empty').style.display = openRows.length ? 'none' : 'block';
+  for (const p of openRows) {
     const tr = document.createElement('tr');
     if (openFirstTime) tr.classList.add('row-in');
-    tr.innerHTML = `<td>${p.strategy_name}</td><td>${p.tradingsymbol}</td><td>${p.direction}</td><td>${p.quantity}</td>
+    const symbolHtml = (p.entry_delta === null || p.entry_delta === undefined)
+      ? p.tradingsymbol
+      : `${p.tradingsymbol}<div class="note" style="margin:2px 0 0">Δ${fmt(p.entry_delta)}${p.entry_iv === null || p.entry_iv === undefined ? '' : ' · IV ' + (p.entry_iv * 100).toFixed(1) + '%'}</div>`;
+    tr.innerHTML = `<td>${INSTRUMENT_TYPE_LABEL[p.instrument_mode] || p.instrument_mode}</td><td>${p.strategy_name}</td><td>${symbolHtml}</td><td>${p.direction}</td><td>${p.quantity}</td>
       <td>${fmt(p.entry_price)}</td><td>${fmt(p.last_price)}</td><td>${fmt(p.stop_loss)}</td><td>${fmt(p.target)}</td>
-      <td class="${pnlClass(p.unrealized_pnl || 0)}">${p.unrealized_pnl === null ? '—' : fmt(p.unrealized_pnl)}</td>`;
+      <td class="${pnlClass(p.unrealized_pnl || 0)}">${p.unrealized_pnl === null ? '—' : fmt(p.unrealized_pnl)}</td>
+      <td>${p.estimated_close_cost === null || p.estimated_close_cost === undefined ? '—' : fmt(p.estimated_close_cost)}</td>
+      <td class="${pnlClass(p.estimated_net_pnl_if_closed || 0)}">${p.estimated_net_pnl_if_closed === null || p.estimated_net_pnl_if_closed === undefined ? '—' : fmt(p.estimated_net_pnl_if_closed)}</td>
+      <td>${renderLifecycle(p)}</td>
+      <td><button class="danger" onclick="closePosition(${p.id}, this)">Close</button></td>`;
     openBody.appendChild(tr);
   }
 
@@ -811,7 +972,11 @@ function render(snapshot) {
     if (scoresFirstTime) tr.classList.add('row-in');
     tr.innerHTML = `<td>${name}</td><td>${name === adaptive.active_strategy ? 'yes' : ''}</td>
       <td>${card.trade_count}</td><td>${card.distinct_trading_days}</td>
-      <td>${card.eligible ? 'yes' : 'no'}</td><td>${card.eligible ? fmt(card.score) : '—'}</td>`;
+      <td>${card.eligible ? 'yes' : 'no'}</td>
+      <td class="${pnlClass(card.mean_daily_pnl)}">${fmt(card.mean_daily_pnl)}</td>
+      <td>${fmt(card.stdev_daily_pnl)}</td>
+      <td>${fmt(card.max_drawdown)}</td>
+      <td>${card.eligible ? fmt(card.score) : '—'}</td>`;
     scoresBody.appendChild(tr);
   }
 
@@ -822,18 +987,19 @@ function render(snapshot) {
   for (const s of adaptive.recent_switches) {
     const tr = document.createElement('tr');
     if (switchesFirstTime) tr.classList.add('row-in');
-    tr.innerHTML = `<td>${s.created_at}</td><td>${s.message}</td>`;
+    tr.innerHTML = `<td>${formatIstDateTime(s.created_at)}</td><td>${s.message}</td>`;
     switchesBody.appendChild(tr);
   }
 
   const closedBody = document.querySelector('#closed-positions-table tbody');
-  const closedFirstTime = firstPopulation('closed-positions-table', positions.closed);
+  const closedRows = positions.closed.filter((p) => positionsFilter === 'all' || p.instrument_mode === positionsFilter);
+  const closedFirstTime = firstPopulation('closed-positions-table', closedRows);
   closedBody.innerHTML = '';
-  document.getElementById('closed-empty').style.display = positions.closed.length ? 'none' : 'block';
-  for (const p of positions.closed) {
+  document.getElementById('closed-empty').style.display = closedRows.length ? 'none' : 'block';
+  for (const p of closedRows) {
     const tr = document.createElement('tr');
     if (closedFirstTime) tr.classList.add('row-in');
-    tr.innerHTML = `<td>${p.strategy_name}</td><td>${p.tradingsymbol}</td><td>${p.direction}</td><td>${p.quantity}</td>
+    tr.innerHTML = `<td>${INSTRUMENT_TYPE_LABEL[p.instrument_mode] || p.instrument_mode}</td><td>${p.strategy_name}</td><td>${p.tradingsymbol}</td><td>${p.direction}</td><td>${p.quantity}</td>
       <td>${fmt(p.entry_price)}</td><td>${fmt(p.exit_price)}</td><td>${fmt(p.costs)}</td>
       <td class="${pnlClass(p.net_pnl || 0)}">${fmt(p.net_pnl)}</td>`;
     closedBody.appendChild(tr);
@@ -848,21 +1014,30 @@ function connect() {
 }
 connect();
 
-async function applyConfig() {
+async function applyGeneralConfig() {
   const tradingMode = document.getElementById('trading-mode').value;
   if (tradingMode === 'live' && !confirm('Switch to LIVE trading? Real orders will be placed.')) return;
   await fetch('/api/config', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
-      instrument_mode: document.getElementById('instrument-mode').value,
       active_strategy: document.getElementById('active-strategy').value,
       trading_mode: tradingMode,
+      bar_timeframe_minutes: parseInt(document.getElementById('bar-timeframe').value, 10),
+      adaptive_mode: document.getElementById('adaptive-mode').value === 'true',
+    }),
+  });
+}
+
+async function applyLegacyInstrumentConfig() {
+  await fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      instrument_mode: document.getElementById('instrument-mode').value,
       tradingsymbol: document.getElementById('tradingsymbol').value,
       exchange: document.getElementById('exchange').value,
       lot_size: parseInt(document.getElementById('lot-size').value, 10),
-      bar_timeframe_minutes: parseInt(document.getElementById('bar-timeframe').value, 10),
-      adaptive_mode: document.getElementById('adaptive-mode').value === 'true',
     }),
   });
 }
@@ -874,8 +1049,11 @@ async function applyRiskLimits() {
     body: JSON.stringify({
       max_capital_allocated: parseFloat(document.getElementById('max-capital-allocated').value),
       max_capital_per_trade: parseFloat(document.getElementById('max-capital-per-trade').value),
+      risk_per_trade_pct: numOrNull('risk-per-trade-pct', false),
       max_concurrent_positions: parseInt(document.getElementById('max-concurrent-positions').value, 10),
       daily_loss_limit: parseFloat(document.getElementById('daily-loss-limit').value),
+      stale_loss_exit_enabled: document.getElementById('stale-loss-exit-enabled').value === 'true',
+      stale_loss_minutes: parseInt(document.getElementById('stale-loss-minutes').value, 10),
     }),
   });
 }
@@ -888,6 +1066,68 @@ async function resetBreaker() {
 async function resetReconciliation() {
   if (!confirm('This does NOT verify the mismatch is resolved — only clear this after manually checking your broker positions match. Clear the reconciliation halt?')) return;
   await fetch('/api/reconciliation/reset', {method: 'POST'});
+}
+
+let _stopLossConfigLoaded = false;
+async function loadStopLossConfig() {
+  // A code-level constructor default, not RuntimeConfig -- it cannot change
+  // without a redeploy, so this loads once per page load rather than
+  // joining the 5s poll interval every other tab-specific fetch uses.
+  if (_stopLossConfigLoaded) return;
+  const response = await fetch('/api/strategies/stop-loss');
+  const body = await response.json();
+  _stopLossConfigLoaded = true;
+
+  const KIND_LABEL = {fixed: 'Fixed', atr: 'ATR', swing: 'Swing', supertrend: 'Supertrend', chandelier: 'Chandelier Exit'};
+  const tbody = document.querySelector('#stop-loss-config-table tbody');
+  tbody.innerHTML = '';
+  for (const [name, cfg] of Object.entries(body).sort((a, b) => a[1].module.localeCompare(b[1].module) || a[0].localeCompare(b[0]))) {
+    let params = '—';
+    if (cfg.kind === 'atr' || cfg.kind === 'chandelier') params = `period ${cfg.atr_period}, ×${cfg.atr_multiplier}`;
+    else if (cfg.kind === 'swing') params = `${cfg.swing_lookback_bars}-bar lookback`;
+    else if (cfg.kind === 'supertrend') params = `period ${cfg.supertrend_period}, ×${cfg.supertrend_multiplier}`;
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${name}</td><td>${cfg.module}</td><td>${KIND_LABEL[cfg.kind] || cfg.kind}</td><td>${params}</td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+async function loadLearningCredentialsStatus() {
+  const response = await fetch('/api/learning/credentials');
+  const body = await response.json();
+  for (const provider of ['openrouter', 'groq', 'gemini']) {
+    const badge = document.getElementById(`learning-key-${provider}-badge`);
+    const configured = !!(body[provider] && body[provider].configured);
+    badge.className = `badge ${configured ? 'good' : 'muted'}`;
+    badge.innerHTML = `<span class="dot"></span>${configured ? 'configured' : 'not set'}`;
+  }
+}
+
+async function saveLearningCredentials() {
+  const status = document.getElementById('learning-credentials-status');
+  const body = {};
+  for (const provider of ['openrouter', 'groq', 'gemini']) {
+    const value = document.getElementById(`learning-key-${provider}`).value;
+    if (value !== '') body[`${provider}_api_key`] = value;
+  }
+  if (Object.keys(body).length === 0) {
+    status.textContent = 'Nothing to save — type a key into at least one field first.';
+    return;
+  }
+  const response = await fetch('/api/learning/credentials', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  if (response.ok) {
+    for (const provider of ['openrouter', 'groq', 'gemini']) document.getElementById(`learning-key-${provider}`).value = '';
+    status.textContent = 'Saved.';
+    loadLearningCredentialsStatus();
+  } else {
+    const errorBody = await response.json().catch(() => ({}));
+    status.textContent = errorBody.detail || 'Could not save keys.';
+  }
 }
 
 async function loadWatchlistTab() {
@@ -904,6 +1144,7 @@ const DECISION_BADGE = {
   demoted: ['serious', 'Demoted'],
   token_unresolved: ['critical', 'Unresolved'],
   no_market_data: ['critical', 'No data'],
+  screening_error: ['critical', 'Screening error'],
 };
 
 let watchlistThresholds = {};
@@ -999,6 +1240,7 @@ async function loadWatchlist() {
     if (firstTime) tr.classList.add('row-in');
     tr.innerHTML = `<td>${row.tradingsymbol}</td><td>${row.exchange}</td><td>${row.source}</td>
       <td>${row.enabled ? 'yes' : 'no'}</td><td>${row.active ? 'yes' : 'no'}</td>
+      <td>${row.has_open_position ? '<span class="badge good"><span class="dot"></span>In position</span>' : ''}</td>
       <td><span class="badge ${level}"><span class="dot"></span>${label}</span></td>
       <td><button onclick="toggleWatchlistRow(${row.id})">${row.enabled ? 'Disable' : 'Enable'}</button>
       <button onclick="toggleWatchlistDetails(${row.id})">Details</button>
@@ -1008,7 +1250,7 @@ async function loadWatchlist() {
     const detailRow = document.createElement('tr');
     detailRow.id = `watchlist-details-${row.id}`;
     detailRow.style.display = openWatchlistDetailIds.has(row.id) ? 'table-row' : 'none';
-    detailRow.innerHTML = `<td colspan="7">${renderWatchlistDetail(row)}</td>`;
+    detailRow.innerHTML = `<td colspan="8">${renderWatchlistDetail(row)}</td>`;
     tbody.appendChild(detailRow);
 
     // Hover-based auto-close: stays open while the cursor is over either
@@ -1044,7 +1286,8 @@ async function loadSelectionStatus() {
     if (firstTime) tr.classList.add('row-in');
     tr.innerHTML = `<td>${row.tradingsymbol}</td><td>${formatIstDateTime(row.promoted_at)}</td>
       <td>${row.promoted_by_strategy}</td><td>${fmt(row.last_avg_volume)}</td><td>${fmt(row.last_atr_pct)}</td>
-      <td>${row.has_open_position ? 'yes' : 'no'}</td>`;
+      <td>${row.has_open_position ? 'yes' : 'no'}</td>
+      <td class="note" style="margin:0">${row.last_decision_detail || '—'}</td>`;
     tbody.appendChild(tr);
   }
 
@@ -1069,6 +1312,122 @@ async function applyAutoSelectConfig() {
     }),
   });
   loadSelectionStatus();
+}
+
+async function loadFuturesTab() {
+  const response = await fetch('/api/futures');
+  const body = await response.json();
+
+  setBadge(
+    document.getElementById('futures-status-badge'),
+    body.futures_enabled ? 'good' : 'muted',
+    body.futures_enabled ? 'on' : 'off'
+  );
+
+  const tbody = document.querySelector('#futures-table tbody');
+  const firstTime = firstPopulation('futures-table', body.indices);
+  tbody.innerHTML = '';
+  for (const row of body.indices) {
+    const tr = document.createElement('tr');
+    if (firstTime) tr.classList.add('row-in');
+    const rollover = row.rollover_count
+      ? `${row.rollover_count}× · last ${formatIstDateTime(row.last_rollover_at)}`
+      : '—';
+    tr.innerHTML = `<td>${row.index_name}</td>
+      <td>${row.enabled ? 'yes' : 'no'}</td>
+      <td>${row.active ? 'yes' : 'no'}</td>
+      <td>${row.has_open_position ? '<span class="badge good"><span class="dot"></span>In position</span>' : ''}</td>
+      <td>${row.tradingsymbol || '—'}</td>
+      <td>${row.expiry || '—'}</td>
+      <td class="note" style="margin:0">${rollover}</td>
+      <td class="note" style="margin:0">${row.last_decision_detail || '—'}</td>
+      <td><button onclick="toggleFuturesIndex('${row.index_name}')">${row.enabled ? 'Disable' : 'Enable'}</button></td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+async function applyFuturesConfig() {
+  await fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      futures_enabled: document.getElementById('futures-enabled').value === 'true',
+      futures_rollover_days_before_expiry: parseInt(document.getElementById('futures-rollover-days').value, 10),
+      futures_max_capital_allocated: numOrNull('futures-max-capital-allocated', false),
+      futures_max_concurrent_positions: numOrNull('futures-max-concurrent-positions', true),
+      futures_max_holding_minutes: numOrNull('futures-max-holding-minutes', true),
+      futures_risk_per_trade_pct: numOrNull('futures-risk-per-trade-pct', false),
+    }),
+  });
+  loadFuturesTab();
+}
+
+async function toggleFuturesIndex(indexName) {
+  await fetch(`/api/futures/${indexName}/toggle`, {method: 'POST'});
+  loadFuturesTab();
+}
+
+async function loadOptionsTab() {
+  const response = await fetch('/api/options');
+  const body = await response.json();
+
+  setBadge(
+    document.getElementById('options-status-badge'),
+    body.options_enabled ? 'good' : 'muted',
+    body.options_enabled ? 'on' : 'off'
+  );
+
+  const tbody = document.querySelector('#options-table tbody');
+  const firstTime = firstPopulation('options-table', body.indices);
+  tbody.innerHTML = '';
+  for (const row of body.indices) {
+    const tr = document.createElement('tr');
+    if (firstTime) tr.classList.add('row-in');
+    const positionsHtml = row.open_positions.length
+      ? row.open_positions.map(p => `<span class="badge good"><span class="dot"></span>${p.tradingsymbol} (${p.strategy_name})</span>`).join(' ')
+      : '';
+    const greeksLine = row.open_positions.length
+      ? `<div class="note" style="margin:4px 0 0">avg premium ₹${fmt(row.avg_entry_premium)} · avg IV ${row.avg_entry_iv === null ? '—' : (row.avg_entry_iv * 100).toFixed(1) + '%'} · Δ exposure ${row.portfolio_delta_exposure === null ? '—' : fmt(row.portfolio_delta_exposure)}</div>`
+      : '';
+    const rollover = row.rollover_count
+      ? `${row.rollover_count}× · last ${formatIstDateTime(row.last_rollover_at)}`
+      : '—';
+    tr.innerHTML = `<td>${row.index_name}</td>
+      <td>${row.enabled ? 'yes' : 'no'}</td>
+      <td>${row.active ? 'yes' : 'no'}</td>
+      <td>${row.signal_tradingsymbol || '—'}</td>
+      <td>${row.signal_expiry || '—'}</td>
+      <td class="note" style="margin:0">${rollover}</td>
+      <td>${positionsHtml}${greeksLine}</td>
+      <td class="note" style="margin:0">${row.last_decision_detail || '—'}</td>
+      <td><button onclick="toggleOptionsIndex('${row.index_name}')">${row.enabled ? 'Disable' : 'Enable'}</button></td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+async function applyOptionsConfig() {
+  await fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      options_enabled: document.getElementById('options-enabled').value === 'true',
+      options_strike_selection: document.getElementById('options-strike-selection').value,
+      options_strike_offset: parseInt(document.getElementById('options-strike-offset').value, 10),
+      options_target_delta: parseFloat(document.getElementById('options-target-delta').value),
+      options_expiry_preference: document.getElementById('options-expiry-preference').value,
+      options_rollover_days_before_expiry: parseInt(document.getElementById('options-rollover-days').value, 10),
+      options_max_capital_allocated: numOrNull('options-max-capital-allocated', false),
+      options_max_concurrent_positions: numOrNull('options-max-concurrent-positions', true),
+      options_max_holding_minutes: numOrNull('options-max-holding-minutes', true),
+      options_risk_per_trade_pct: numOrNull('options-risk-per-trade-pct', false),
+    }),
+  });
+  loadOptionsTab();
+}
+
+async function toggleOptionsIndex(indexName) {
+  await fetch(`/api/options/${indexName}/toggle`, {method: 'POST'});
+  loadOptionsTab();
 }
 
 async function addWatchlistSymbol() {
@@ -1122,14 +1481,70 @@ async function populateDefaults() {
 }
 
 async function removeAllWatchlistSymbols() {
-  if (!confirm('Remove every symbol from the watchlist? Currently active instruments will be skipped, not removed.')) return;
+  if (!confirm('Remove every symbol from the watchlist? Currently active instruments will be skipped (disable them first to stop trading, then remove).')) return;
   const status = document.getElementById('watchlist-status');
   const response = await fetch('/api/watchlist', {method: 'DELETE'});
   const body = await response.json();
   status.textContent = body.skipped_active > 0
-    ? `Removed ${body.deleted} symbol(s); ${body.skipped_active} currently active symbol(s) were kept.`
+    ? `Removed ${body.deleted} symbol(s); ${body.skipped_active} still-active symbol(s) were kept — ` +
+      `disabling them stops trading within a few seconds, then Remove will work.`
     : `Removed ${body.deleted} symbol(s).`;
   loadWatchlist();
+}
+
+async function closePosition(id, btn) {
+  if (!confirm('Close this position now?')) return;
+  btn.disabled = true;
+  try {
+    const response = await fetch(`/api/positions/${id}/close`, {method: 'POST'});
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      alert(body.detail || 'Could not close position.');
+      btn.disabled = false;
+    }
+    // On success the next WebSocket push (within ~2s) removes the row from
+    // Open positions automatically — no manual refresh needed here.
+  } catch (e) {
+    alert('Could not close position — request failed.');
+    btn.disabled = false;
+  }
+}
+
+async function closeAllPositions() {
+  if (!confirm('Close every open position and immediately re-run auto-selection? This cannot be undone.')) return;
+  const status = document.getElementById('close-all-status');
+  status.textContent = 'Closing all open positions…';
+
+  const beforeSelection = await fetch('/api/selection/status').then((r) => r.json()).catch(() => null);
+  const beforeCycleAt = beforeSelection && beforeSelection.last_cycle ? beforeSelection.last_cycle.created_at : null;
+
+  const response = await fetch('/api/positions/close-all', {method: 'POST'});
+  const body = await response.json();
+  const closeSummary = body.failed > 0
+    ? `Closed ${body.closed}/${body.attempted} (${body.already_flat} already flat, ${body.failed} failed).`
+    : `Closed ${body.closed}/${body.attempted} position(s) (${body.already_flat} already flat at broker).`;
+
+  if (!beforeSelection || !beforeSelection.auto_select_enabled) {
+    status.textContent = `${closeSummary} Auto-selection is off, so no re-evaluation will run.`;
+    return;
+  }
+
+  status.textContent = `${closeSummary} Re-evaluating watchlist…`;
+
+  // The immediate-cycle request lands on the runner's next ~5s check, not
+  // instantly -- poll briefly for a NEW last_cycle (a later created_at than
+  // whatever was there before) rather than assuming one static message.
+  for (let attempt = 0; attempt < 6; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const after = await fetch('/api/selection/status').then((r) => r.json()).catch(() => null);
+    const afterCycleAt = after && after.last_cycle ? after.last_cycle.created_at : null;
+    if (afterCycleAt && afterCycleAt !== beforeCycleAt) {
+      status.textContent = `${closeSummary} ${after.last_cycle.message}.`;
+      loadSelectionStatus();
+      return;
+    }
+  }
+  status.textContent = `${closeSummary} Still waiting on the next screening cycle — check the Watchlist tab shortly.`;
 }
 
 async function fetchLoginUrl() {
@@ -1165,6 +1580,176 @@ async function submitRequestToken() {
     const body = await response.json().catch(() => ({}));
     status.textContent = 'Login failed: ' + (body.detail || response.statusText);
   }
+}
+
+// ================= LEARNING =================
+
+function escapeHtml(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => (
+    {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]
+  ));
+}
+
+async function loadLearningTab() {
+  await Promise.all([loadLearningRuns(), loadRecommendations()]);
+}
+
+const PRIORITY_BADGE = {High: 'critical', Medium: 'warning', Low: 'muted'};
+const STATUS_BADGE = {new: 'good', approved: 'good', rejected: 'muted', implemented: 'good', archived: 'muted'};
+
+async function runAiAnalysisNow() {
+  const status = document.getElementById('learning-analysis-status');
+  status.textContent = 'Running analysis — this calls out to the configured AI provider and can take a few seconds…';
+  const response = await fetch('/api/learning/analyze-now', {method: 'POST'});
+  const body = await response.json().catch(() => ({}));
+  if (response.ok && body.status === 'success') {
+    status.textContent = `Done — ${body.recommendations_created} recommendation(s) from ${body.provider_used || 'unknown provider'}.`;
+  } else if (response.ok) {
+    status.textContent = `Analysis run finished with status "${body.status}"${body.error ? ': ' + body.error : ''}.`;
+  } else {
+    status.textContent = body.detail || 'Analysis run failed.';
+  }
+  loadLearningTab();
+}
+
+async function loadLearningRuns() {
+  const response = await fetch('/api/learning/runs?limit=10');
+  const runs = await response.json();
+  const tbody = document.querySelector('#learning-runs-table tbody');
+  tbody.innerHTML = '';
+  document.getElementById('learning-runs-empty').style.display = runs.length ? 'none' : 'block';
+  document.getElementById('learning-runs-table').style.display = runs.length ? '' : 'none';
+  for (const run of runs) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${formatIstDateTime(run.started_at)}</td>
+      <td>${escapeHtml(run.trigger)}</td>
+      <td><span class="badge ${run.status === 'success' ? 'good' : (run.status === 'failed' ? 'critical' : 'muted')}"><span class="dot"></span>${escapeHtml(run.status)}</span></td>
+      <td>${escapeHtml(run.provider_used || '—')}</td>
+      <td>${escapeHtml(run.model_used || '—')}</td>
+      <td>${run.recommendations_created}</td>
+      <td>${escapeHtml(run.error || '')}</td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+const openRecommendationDetailIds = new Set();
+
+async function loadRecommendations() {
+  const status = document.getElementById('learning-filter-status').value;
+  const priority = document.getElementById('learning-filter-priority').value;
+  const sort = document.getElementById('learning-sort').value;
+  const params = new URLSearchParams({sort});
+  if (status) params.set('status', status);
+  if (priority) params.set('priority', priority);
+
+  const response = await fetch(`/api/learning/recommendations?${params}`);
+  const rows = await response.json();
+  const tbody = document.querySelector('#recommendations-table tbody');
+  tbody.innerHTML = '';
+  document.getElementById('recommendations-empty').style.display = rows.length ? 'none' : 'block';
+  document.getElementById('recommendations-table').style.display = rows.length ? '' : 'none';
+
+  for (const rec of rows) {
+    const modules = (() => { try { return JSON.parse(rec.affected_modules || '[]').join(', '); } catch (e) { return ''; } })();
+    const tr = document.createElement('tr');
+    tr.style.cursor = 'pointer';
+    tr.onclick = () => toggleRecommendationDetails(rec.id);
+    tr.innerHTML = `
+      <td>${formatIstDateTime(rec.created_at)}</td>
+      <td><span class="badge ${PRIORITY_BADGE[rec.priority] || 'muted'}"><span class="dot"></span>${escapeHtml(rec.priority)}</span></td>
+      <td>${rec.confidence !== null && rec.confidence !== undefined ? fmtPct(rec.confidence) : '—'}</td>
+      <td>${escapeHtml(rec.provider)}</td>
+      <td>${escapeHtml(rec.category)}</td>
+      <td>${escapeHtml(modules)}</td>
+      <td>${escapeHtml(rec.summary)}</td>
+      <td><span class="badge ${STATUS_BADGE[rec.status] || 'muted'}"><span class="dot"></span>${escapeHtml(rec.status)}</span></td>
+      <td>Details</td>`;
+    tbody.appendChild(tr);
+
+    const detailTr = document.createElement('tr');
+    detailTr.id = `recommendation-details-${rec.id}`;
+    detailTr.style.display = openRecommendationDetailIds.has(rec.id) ? 'table-row' : 'none';
+    const revisions = (() => { try { return JSON.parse(rec.prompt_revisions || '[]'); } catch (e) { return []; } })();
+    const revisionsHtml = revisions.length
+      ? `<div class="note">Revisions: ${revisions.length} (most recent edit ${formatIstDateTime(revisions[revisions.length - 1].edited_at)})</div>`
+      : '';
+    detailTr.innerHTML = `
+      <td colspan="9">
+        <div style="padding:8px 0">
+          <div class="note" style="margin-top:0"><strong>Recommendation</strong>: ${escapeHtml(JSON.parse(rec.recommendation_json || '{}').recommendation || '')}</div>
+          <div class="note"><strong>Expected benefit</strong>: ${escapeHtml(JSON.parse(rec.recommendation_json || '{}').expected_benefit || '')}</div>
+          <div class="note"><strong>Possible risks</strong>: ${escapeHtml(JSON.parse(rec.recommendation_json || '{}').possible_risks || '')}</div>
+          <div class="field">
+            <label>Claude-ready prompt (editable)</label>
+            <textarea id="prompt-edit-${rec.id}" rows="10" style="width:100%; font-family:monospace">${escapeHtml(rec.markdown_prompt)}</textarea>
+          </div>
+          ${revisionsHtml}
+          <div class="actions">
+            <button onclick="event.stopPropagation(); copyPrompt(${rec.id})">Copy prompt</button>
+            <button onclick="event.stopPropagation(); savePrompt(${rec.id})">Save edit</button>
+            <button onclick="event.stopPropagation(); viewRecommendationJson(${rec.id})">View raw JSON</button>
+            <button class="primary" onclick="event.stopPropagation(); setRecommendationStatus(${rec.id}, 'approved')">Approve</button>
+            <button onclick="event.stopPropagation(); setRecommendationStatus(${rec.id}, 'rejected')">Reject</button>
+            <button onclick="event.stopPropagation(); setRecommendationStatus(${rec.id}, 'implemented')">Mark implemented</button>
+            <button class="danger" onclick="event.stopPropagation(); setRecommendationStatus(${rec.id}, 'archived')">Archive</button>
+          </div>
+          <pre id="recommendation-json-${rec.id}" style="display:none; white-space:pre-wrap"></pre>
+        </div>
+      </td>`;
+    tbody.appendChild(detailTr);
+  }
+}
+
+function toggleRecommendationDetails(id) {
+  const el = document.getElementById(`recommendation-details-${id}`);
+  if (!el) return;
+  const nowOpen = el.style.display === 'none';
+  el.style.display = nowOpen ? 'table-row' : 'none';
+  if (nowOpen) openRecommendationDetailIds.add(id);
+  else openRecommendationDetailIds.delete(id);
+}
+
+function viewRecommendationJson(id) {
+  const pre = document.getElementById(`recommendation-json-${id}`);
+  pre.style.display = pre.style.display === 'none' ? 'block' : 'none';
+  if (pre.style.display === 'block' && !pre.textContent) {
+    fetch(`/api/learning/recommendations?limit=500`)
+      .then((r) => r.json())
+      .then((rows) => {
+        const match = rows.find((r) => r.id === id);
+        pre.textContent = match ? JSON.stringify(JSON.parse(match.recommendation_json || '{}'), null, 2) : 'Not found';
+      });
+  }
+}
+
+async function copyPrompt(id) {
+  const text = document.getElementById(`prompt-edit-${id}`).value;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    // clipboard permission denied — the textarea's own content is still selectable/copyable manually
+  }
+}
+
+async function savePrompt(id) {
+  const markdown_prompt = document.getElementById(`prompt-edit-${id}`).value;
+  await fetch(`/api/learning/recommendations/${id}/prompt`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({markdown_prompt, note: 'edited from dashboard'}),
+  });
+  openRecommendationDetailIds.add(id);
+  loadRecommendations();
+}
+
+async function setRecommendationStatus(id, status) {
+  await fetch(`/api/learning/recommendations/${id}/status`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({status}),
+  });
+  loadRecommendations();
 }
 </script>
 </body>

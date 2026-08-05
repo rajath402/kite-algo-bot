@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
+from typing import Optional
 
 from sqlmodel import select
 
@@ -36,6 +37,58 @@ def _broker_net_quantity(kite, tradingsymbol: str, exchange: str) -> int:
     return 0
 
 
+def close_open_position(
+    session, position: Position, executor: Optional[OrderExecutor] = None, reason: str = "squareoff"
+) -> tuple[str, Optional[Position]]:
+    """Closes a single OPEN position via the OrderExecutor, honoring the same
+    "broker is ground truth" rule as the automated end-of-day sweep below: in
+    live mode, if the broker already shows flat, marks CLOSED locally without
+    placing a redundant order. Returns (outcome, position):
+    - "closed": order went through; position is the updated, CLOSED row.
+    - "already_flat": broker was already flat; position is the updated row.
+    - "failed": the closing order did not go through; position is None and
+      the row is left OPEN, untouched.
+
+    Shared by run_auto_squareoff() (the hardcoded end-of-day safety net) and
+    the dashboard's manual close-position actions — both need identical
+    broker-safety handling, just triggered differently (time vs a click).
+    """
+    executor = executor or OrderExecutor()
+    quantity = position.quantity
+
+    if position.mode == TradingMode.LIVE:
+        from app.broker.kite_client import get_kite
+
+        broker_quantity = _broker_net_quantity(get_kite(), position.tradingsymbol, position.exchange)
+        if broker_quantity == 0:
+            position.status = "CLOSED"
+            position.exit_time = datetime.utcnow()
+            position.exit_price = position.last_price or position.entry_price
+            position.exit_reason = reason
+            session.add(position)
+            session.commit()
+            return "already_flat", position
+        quantity = min(quantity, broker_quantity)
+
+    exit_price = position.last_price if position.last_price is not None else position.entry_price
+    exit_transaction_type = "SELL" if position.direction == "LONG" else "BUY"
+    request = OrderRequest(
+        strategy_name=position.strategy_name,
+        instrument_mode=position.instrument_mode,
+        tradingsymbol=position.tradingsymbol,
+        exchange=position.exchange,
+        transaction_type=exit_transaction_type,
+        quantity=quantity,
+        product="MIS",
+    )
+    closed = executor.close_position(
+        session, position, request, mode=position.mode, exit_price=exit_price, exit_time=datetime.utcnow(), reason=reason
+    )
+    if closed is None:
+        return "failed", None
+    return "closed", closed
+
+
 def run_auto_squareoff() -> dict:
     executor = OrderExecutor()
     closed_count = 0
@@ -47,47 +100,20 @@ def run_auto_squareoff() -> dict:
             return {"closed": 0, "already_flat": 0, "attempted": 0}
 
         for position in open_positions:
-            quantity = position.quantity
+            outcome, result = close_open_position(session, position, executor, reason="EOD squareoff")
 
-            if position.mode == TradingMode.LIVE:
-                from app.broker.kite_client import get_kite
-
-                broker_quantity = _broker_net_quantity(get_kite(), position.tradingsymbol, position.exchange)
-                if broker_quantity == 0:
-                    # Broker already shows flat — mark local CLOSED without
-                    # placing an order, per "the broker is ground truth."
-                    position.status = "CLOSED"
-                    position.exit_time = datetime.utcnow()
-                    position.exit_price = position.last_price or position.entry_price
-                    session.add(position)
-                    session.add(
-                        EventLog(
-                            event_type="SQUAREOFF_ALREADY_FLAT_AT_BROKER",
-                            message=f"{position.tradingsymbol}: local OPEN position but broker already flat — closed locally without an order",
-                        )
+            if outcome == "already_flat":
+                session.add(
+                    EventLog(
+                        event_type="SQUAREOFF_ALREADY_FLAT_AT_BROKER",
+                        message=f"{position.tradingsymbol}: local OPEN position but broker already flat — closed locally without an order",
                     )
-                    session.commit()
-                    already_flat_count += 1
-                    continue
-                quantity = min(quantity, broker_quantity)
-
-            exit_price = position.last_price if position.last_price is not None else position.entry_price
-            exit_transaction_type = "SELL" if position.direction == "LONG" else "BUY"
-            request = OrderRequest(
-                strategy_name=position.strategy_name,
-                instrument_mode=position.instrument_mode,
-                tradingsymbol=position.tradingsymbol,
-                exchange=position.exchange,
-                transaction_type=exit_transaction_type,
-                quantity=quantity,
-                product="MIS",
-            )
-            closed = executor.close_position(
-                session, position, request, mode=position.mode, exit_price=exit_price, exit_time=datetime.utcnow()
-            )
-            if closed is not None:
+                )
+                session.commit()
+                already_flat_count += 1
+            elif outcome == "closed":
                 closed_count += 1
-                alert_trade_exit(position.strategy_name, position.tradingsymbol, closed.net_pnl or 0.0)
+                alert_trade_exit(position.strategy_name, position.tradingsymbol, result.net_pnl or 0.0)
 
         session.add(
             EventLog(

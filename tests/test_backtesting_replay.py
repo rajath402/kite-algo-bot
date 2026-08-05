@@ -1,3 +1,4 @@
+import math
 from datetime import datetime, timedelta
 
 from app.config import InstrumentMode
@@ -162,6 +163,54 @@ def test_all_hold_produces_no_trades_and_flat_equity_curve():
     assert all(pnl == 0.0 for _, pnl in result.equity_curve)
 
 
+def test_tick_size_none_leaves_fills_at_the_raw_candle_close():
+    from backtesting.replay import run_single_strategy
+
+    closes = [100.02, 100.02, 100.08]
+    signals = [Signal(SignalAction.BUY, quantity=10), Signal.hold(), Signal(SignalAction.EXIT)]
+
+    result = run_single_strategy(
+        _scripted_strategy(signals), _candles(closes), TOKEN, SYMBOL, ONE_MIN, risk_limits=DEFAULT_LIMITS, use_risk_gate=False
+    )
+
+    assert result.trades[0].entry_price == 100.02
+    assert result.trades[0].exit_price == 100.08
+
+
+def test_tick_size_rounds_fills_to_the_nearest_tick():
+    from backtesting.replay import run_single_strategy
+
+    closes = [100.02, 100.02, 100.08]
+    signals = [Signal(SignalAction.BUY, quantity=10), Signal.hold(), Signal(SignalAction.EXIT)]
+
+    result = run_single_strategy(
+        _scripted_strategy(signals),
+        _candles(closes),
+        TOKEN,
+        SYMBOL,
+        ONE_MIN,
+        risk_limits=DEFAULT_LIMITS,
+        use_risk_gate=False,
+        tick_size=0.05,
+    )
+
+    assert math.isclose(result.trades[0].entry_price, 100.00)  # 100.02 -> nearest 0.05 multiple
+    assert math.isclose(result.trades[0].exit_price, 100.10)  # 100.08 -> nearest 0.05 multiple
+
+
+def test_tick_size_also_applies_to_the_end_of_data_force_close():
+    from backtesting.replay import run_single_strategy
+
+    closes = [100, 100, 100.08]
+    signals = [Signal.hold(), Signal.hold(), Signal(SignalAction.BUY, quantity=10)]
+
+    result = run_single_strategy(
+        _scripted_strategy(signals), _candles(closes), TOKEN, SYMBOL, ONE_MIN, risk_limits=DEFAULT_LIMITS, use_risk_gate=False, tick_size=0.05
+    )
+
+    assert math.isclose(result.trades[0].exit_price, 100.10)
+
+
 def test_open_position_at_end_of_data_is_force_closed():
     from backtesting.replay import run_single_strategy
 
@@ -176,3 +225,27 @@ def test_open_position_at_end_of_data_is_force_closed():
     assert result.trade_count == 1
     assert result.trades[0].status == "CLOSED"
     assert result.trades[0].exit_price == 105  # closed at the final candle's own close
+
+
+def test_hold_with_stop_loss_updates_the_open_position_without_a_trade():
+    """Backtesting parity fix: a HOLD signal carrying a stop_loss (see
+    app/strategy/stop_loss.py) must update the open position's stop in
+    place, exactly like app/engine.py::apply_trailing_stop_update does
+    live/paper -- not be silently dropped as a no-op HOLD."""
+    from backtesting.replay import run_single_strategy
+
+    closes = [100, 100, 100, 100]
+    signals = [
+        Signal(SignalAction.BUY, quantity=10, stop_loss=90.0),
+        Signal(SignalAction.HOLD, stop_loss=95.0),  # trailing update -- no trade recorded
+        Signal(SignalAction.HOLD),  # bare hold -- must not clobber the trailed stop back to None
+        Signal(SignalAction.EXIT),
+    ]
+    strategy = _scripted_strategy(signals)
+
+    result = run_single_strategy(
+        strategy, _candles(closes), TOKEN, SYMBOL, ONE_MIN, risk_limits=DEFAULT_LIMITS, use_risk_gate=False
+    )
+
+    assert result.trade_count == 1  # only the BUY -> EXIT pair, the HOLDs created no trades
+    assert result.trades[0].stop_loss == 95.0  # reflects the trailed update, not the original 90.0

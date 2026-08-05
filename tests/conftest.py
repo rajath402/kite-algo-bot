@@ -61,4 +61,10 @@ def _isolated_env(tmp_path, monkeypatch):
 
     rate_limit_module.reset()
 
+    # app.selection.contracts' daily instrument-master cache is the same
+    # kind of module-level state, for the same reason — reset it too.
+    import app.selection.contracts as contracts_module
+
+    contracts_module.reset_cache()
+
     yield

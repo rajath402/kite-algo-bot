@@ -11,20 +11,31 @@ from typing import Optional
 
 from app.strategy.base import MarketSnapshot, OpenPosition, Signal, SignalAction, Strategy
 from app.strategy.indicators import IndicatorSpec
+from app.strategy.stop_loss import StopLossConfig, StopLossManager
 
 
 class BollingerBreakoutStrategy(Strategy):
     name = "bollinger_breakout"
 
-    def __init__(self, period: int = 20, num_std: float = 2.0, default_quantity: int = 1):
+    def __init__(
+        self,
+        period: int = 20,
+        num_std: float = 2.0,
+        default_quantity: int = 1,
+        stop_loss_config: Optional[StopLossConfig] = None,
+    ):
         self.period = period
         self.num_std = num_std
         self.default_quantity = default_quantity
         self._spec = IndicatorSpec.bollinger(period, num_std)
+        self._stop_loss_manager = StopLossManager(stop_loss_config) if stop_loss_config is not None else None
 
     @property
     def required_indicators(self) -> set[IndicatorSpec]:
-        return {self._spec}
+        specs = {self._spec}
+        if self._stop_loss_manager is not None:
+            specs |= self._stop_loss_manager.required_indicators
+        return specs
 
     def on_bar(self, snapshot: MarketSnapshot, position: Optional[OpenPosition]) -> Signal:
         upper, middle, lower = snapshot.indicators[self._spec]
@@ -45,4 +56,4 @@ class BollingerBreakoutStrategy(Strategy):
             return Signal(SignalAction.EXIT, reason="reverted back through the middle band")
         if position.direction == "SHORT" and close > middle_now:
             return Signal(SignalAction.EXIT, reason="reverted back through the middle band")
-        return Signal.hold()
+        return self._trailing_stop_signal(snapshot, position)

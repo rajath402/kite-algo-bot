@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime
+from unittest.mock import patch
 
 import pytest
 
@@ -18,7 +19,31 @@ def test_normalize_tick_maps_kiteticker_payload():
     assert tick.instrument_token == 738561
     assert tick.last_price == 1502.35
     assert tick.volume_traded == 4_512_300
-    assert tick.timestamp == datetime(2026, 7, 31, 9, 20, 5)
+    assert isinstance(tick.timestamp, datetime)
+
+
+def test_normalize_tick_ignores_kites_last_trade_time_and_uses_our_own_utc_receipt_time():
+    """Regression test: kiteconnect's last_trade_time/exchange_timestamp are
+    built with datetime.fromtimestamp(), which converts to the RUNNING
+    PROCESS's local system timezone rather than a fixed one — on a machine
+    whose system tz is IST, that value is IST wall-clock mislabeled as if
+    it were the UTC-naive value every other timestamp in this app is. Using
+    it directly corrupted Position.entry_time/exit_time, which the
+    dashboard then shifted by another +5:30 on top assuming UTC input,
+    showing positions opened/closed hours in the future."""
+    raw = {
+        "instrument_token": 738561,
+        "last_price": 1502.35,
+        "volume_traded": 4_512_300,
+        "last_trade_time": datetime(2026, 7, 31, 15, 50, 5),  # what a misconfigured IST-local fromtimestamp() would give
+    }
+    fixed_utc_now = datetime(2026, 7, 31, 9, 20, 5)
+
+    with patch("app.ingestion.ticker.datetime") as mock_datetime:
+        mock_datetime.utcnow.return_value = fixed_utc_now
+        tick = normalize_tick(raw)
+
+    assert tick.timestamp == fixed_utc_now
 
 
 def test_normalize_tick_falls_back_when_fields_missing():

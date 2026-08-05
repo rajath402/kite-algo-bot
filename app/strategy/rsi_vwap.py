@@ -14,6 +14,7 @@ from typing import Optional
 
 from app.strategy.base import MarketSnapshot, OpenPosition, Signal, SignalAction, Strategy
 from app.strategy.indicators import IndicatorSpec
+from app.strategy.stop_loss import StopLossConfig, StopLossManager
 
 
 class RSIVWAPStrategy(Strategy):
@@ -25,6 +26,7 @@ class RSIVWAPStrategy(Strategy):
         bullish_threshold: float = 60.0,
         bearish_threshold: float = 40.0,
         default_quantity: int = 1,
+        stop_loss_config: Optional[StopLossConfig] = None,
     ):
         self.rsi_period = rsi_period
         self.bullish_threshold = bullish_threshold
@@ -32,10 +34,14 @@ class RSIVWAPStrategy(Strategy):
         self.default_quantity = default_quantity
         self._rsi_spec = IndicatorSpec.rsi(rsi_period)
         self._vwap_spec = IndicatorSpec.vwap()
+        self._stop_loss_manager = StopLossManager(stop_loss_config) if stop_loss_config is not None else None
 
     @property
     def required_indicators(self) -> set[IndicatorSpec]:
-        return {self._rsi_spec, self._vwap_spec}
+        specs = {self._rsi_spec, self._vwap_spec}
+        if self._stop_loss_manager is not None:
+            specs |= self._stop_loss_manager.required_indicators
+        return specs
 
     def on_bar(self, snapshot: MarketSnapshot, position: Optional[OpenPosition]) -> Signal:
         rsi = snapshot.indicators[self._rsi_spec]
@@ -68,4 +74,4 @@ class RSIVWAPStrategy(Strategy):
             return Signal(SignalAction.EXIT, reason="momentum or VWAP confirmation lost")
         if position.direction == "SHORT" and (rsi_now > 50 or close > vwap_now):
             return Signal(SignalAction.EXIT, reason="momentum or VWAP confirmation lost")
-        return Signal.hold()
+        return self._trailing_stop_signal(snapshot, position)

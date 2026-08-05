@@ -16,21 +16,32 @@ from typing import Optional
 
 from app.strategy.base import MarketSnapshot, OpenPosition, Signal, SignalAction, Strategy
 from app.strategy.indicators import IndicatorSpec
+from app.strategy.stop_loss import StopLossConfig, StopLossManager
 
 
 class EMACrossoverStrategy(Strategy):
     name = "ema_crossover"
 
-    def __init__(self, fast_period: int = 9, slow_period: int = 21, default_quantity: int = 1):
+    def __init__(
+        self,
+        fast_period: int = 9,
+        slow_period: int = 21,
+        default_quantity: int = 1,
+        stop_loss_config: Optional[StopLossConfig] = None,
+    ):
         self.fast_period = fast_period
         self.slow_period = slow_period
         self.default_quantity = default_quantity
         self._fast_spec = IndicatorSpec.ema(fast_period)
         self._slow_spec = IndicatorSpec.ema(slow_period)
+        self._stop_loss_manager = StopLossManager(stop_loss_config) if stop_loss_config is not None else None
 
     @property
     def required_indicators(self) -> set[IndicatorSpec]:
-        return {self._fast_spec, self._slow_spec}
+        specs = {self._fast_spec, self._slow_spec}
+        if self._stop_loss_manager is not None:
+            specs |= self._stop_loss_manager.required_indicators
+        return specs
 
     def on_bar(self, snapshot: MarketSnapshot, position: Optional[OpenPosition]) -> Signal:
         fast = snapshot.indicators[self._fast_spec]
@@ -56,4 +67,4 @@ class EMACrossoverStrategy(Strategy):
             return Signal(SignalAction.EXIT, reason="EMA9 crossed back below EMA21")
         if position.direction == "SHORT" and crossed_up:
             return Signal(SignalAction.EXIT, reason="EMA9 crossed back above EMA21")
-        return Signal.hold()
+        return self._trailing_stop_signal(snapshot, position)

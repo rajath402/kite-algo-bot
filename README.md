@@ -6,7 +6,9 @@ Defaults to **paper trading** (simulated fills, real P&L math, no real orders) u
 
 ## Status
 
-Paper-trading MVP is complete: all 5 strategies (EMA crossover, RSI+VWAP, Supertrend, Bollinger breakout, ORB), a tabbed dashboard (Overview, Positions, Watchlist, Strategy & Config, Risk & Safety, Kite Login), the risk gate + portfolio-wide circuit breaker, adaptive strategy selection (off by default until real trade history exists), multi-instrument auto-selection (off by default — see below), the production runner (daily login automation, startup/periodic broker reconciliation, auto square-off), and an offline backtesting CLI are all built and merged. Going live with real orders is intentionally not yet enabled; that's gated on accumulating real paper-trading days first.
+Paper-trading MVP is complete and now covers three asset classes: **Equity** (auto-selected from a curated watchlist), **Futures**, and **Index Options** (both index-derivative auto-trading, off by default) — each with its own strategy set, risk pool, and dashboard tab. The risk gate + portfolio-wide circuit breaker, adaptive strategy selection, the production runner (daily login automation, startup/periodic broker reconciliation, auto square-off), and an offline backtesting CLI are all built and merged. A new opt-in **AI Continuous Learning** module (see below) exports completed trades to a free-tier LLM once a day (or on demand) and surfaces improvement suggestions on their own dashboard tab for a developer to review — it never modifies strategies or code itself. Going live with real orders is intentionally not yet enabled; that's gated on accumulating real paper-trading days first.
+
+Equity currently trades 5 strategies (EMA Crossover, ORB, Supertrend, Momentum Breakout, Equity Trend Following) — 3 others (RSI+VWAP, Bollinger Breakout, VWAP Pullback) were unregistered after real trade data showed all three losing money even before transaction costs; their code is untouched in `app/strategy/`, just not wired into `app/strategy/registry.py::AVAILABLE_STRATEGIES`, so re-enabling any of them later is a one-line change.
 
 ## Setup
 
@@ -44,7 +46,28 @@ By default the bot trades exactly one instrument (the `tradingsymbol`/`exchange`
 3. On each screening cycle, the bot pre-filters the watchlist by liquidity (avg daily volume) and volatility (ATR%), then checks all 5 strategies against the survivors — whichever fires first promotes that stock and manages the resulting position, up to the concurrency cap.
 4. The Watchlist tab shows which symbols are currently active, which strategy promoted them, and whether each already holds an open position — a symbol is never dropped from the active set while it's still holding one.
 
-Every existing risk limit (`max_capital_allocated`, `max_capital_per_trade`, `max_concurrent_positions`, `daily_loss_limit`) applies globally across every instrument at once, including the daily-loss circuit breaker, which checks the whole portfolio's P&L rather than any single instrument's.
+Every existing risk limit (`max_capital_allocated`, `max_capital_per_trade`, `max_concurrent_positions`, `daily_loss_limit`) applies globally across every instrument at once, including the daily-loss circuit breaker, which checks the whole portfolio's P&L rather than any single instrument's. Optionally, set **Risk per trade** (a fraction of allocated capital, e.g. `0.01` for 1%) on the **Risk & Safety** tab to size each entry off its own stop-loss distance instead of a flat rupee cap — only strategies that set a stop-loss on entry (ORB, Supertrend/Equity Trend Following) actually use it; EMA Crossover deliberately has no stop-loss ("the exit signal IS the opposite crossover") and keeps its existing sizing.
+
+### Futures & Index Options (optional)
+
+Two more opt-in modules, each its own dashboard tab, both currently limited to 4 index derivatives (NIFTY/BANKNIFTY/FINNIFTY/MIDCPNIFTY) rather than a screened stock universe:
+
+- **Futures** tab: enable the module, then enable individual indices — each enabled index is kept on its current-month NFO contract, rolling automatically as expiry approaches, with its own 5 strategies (ORB, VWAP Pullback, Supertrend Trend, EMA Alignment, Momentum Breakout) competing to open positions on it.
+- **Index Options** tab: long-option-buying only (never writes/sells). Each enabled index's 4 strategies (ORB, VWAP Pullback, Volatility Expansion, Trend Following) analyze the underlying's own futures contract; a bullish view buys an ATM/ITM/OTM/delta-targeted CE, a bearish view buys a PE instead. Kite provides no Greeks/IV directly — they're computed locally (Black-Scholes) from each contract's quoted premium at entry.
+
+Both can be given their own **isolated capital pool and risk-per-trade sizing** (Advanced section on each tab) instead of sharing the equity pool — worth doing for Futures specifically, since a flat rupee-based `max_capital_per_trade` cap sized for equity share prices will otherwise reject every index-futures-level trade outright.
+
+Both are registered under `RuntimeConfig.futures_enabled`/`options_enabled` and can be turned off independently of equity auto-selection. "Close all & re-evaluate" on the Positions tab now re-evaluates all three modules, not just equity.
+
+### AI Continuous Learning (optional)
+
+A separate, non-authoritative subsystem (`app/learning/`) on its own **Learning** dashboard tab — it studies completed trades and produces reviewable improvement suggestions for a developer to act on; it never edits strategies or code, and never places or modifies trades.
+
+1. **Export Trade Dataset** — downloads a CSV of every closed position (entry/exit, P&L, costs, MAE/MFE, indicator snapshot at entry).
+2. **Run AI analysis now** (or wait for the once-daily scheduled run) — sends that CSV plus a portfolio/risk snapshot (open positions, capital utilization, strategy rankings, order-book stats, recent risk-gate rejections) to a configured free-tier LLM provider (OpenRouter, Groq, or Gemini — whichever you've set a key for; it falls back through them in priority order).
+3. The AI's response is parsed into structured **Recommendations** — a summary, priority, confidence, affected modules, and a ready-to-paste Claude Code prompt — stored permanently (never overwritten) and shown on the Learning tab, where you can approve/reject/archive each one, edit its prompt (with full revision history), and copy it straight into a Claude Code session to actually implement.
+
+**API keys are set from the dashboard, not `.env`** — Strategy & Config tab → "AI Learning providers." They're encrypted at rest (the same `SECRET_ENCRYPTION_KEY` Fernet scheme already used for the Kite access token) and never echoed back once saved; the dashboard only ever shows a "configured"/"not set" badge per provider. A provider with no key configured is silently skipped.
 
 ### Running tests
 

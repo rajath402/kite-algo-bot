@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Optional
 
@@ -50,6 +50,11 @@ class OpenPosition:
     entry_price: float
     stop_loss: Optional[float] = None
     target: Optional[float] = None
+    # Optional: needed only by entry-anchored trailing stops (e.g. Chandelier
+    # Exit's "highest high SINCE ENTRY" — see app/strategy/stop_loss.py).
+    # None on every existing construction site keeps this fully additive;
+    # a stop kind that needs it simply returns "not ready yet" without one.
+    entry_time: Optional[datetime] = None
 
 
 @dataclass
@@ -96,3 +101,29 @@ class Strategy(ABC):
             if position.target is not None and candle.low <= position.target:
                 return f"target {position.target} hit"
         return None
+
+    def _trailing_stop_signal(self, snapshot: MarketSnapshot, position: OpenPosition) -> "Signal":
+        """Drop-in replacement for a bare `Signal.hold()` in the
+        open-position branch, for any strategy that has no stop/target
+        check of its own (a `self._stop_loss_manager` attribute, set from
+        an optional `stop_loss_config` constructor param — see
+        app/strategy/stop_loss.py). Checks the current stop for a breach
+        first, then asks the manager for a tightened candidate. A strategy
+        that already calls `_stop_loss_or_target_hit` itself should call
+        `self._stop_loss_manager.compute(...)` directly instead, to avoid
+        checking the same breach twice — see SupertrendStrategy/
+        OpeningRangeBreakoutStrategy/MomentumBreakoutStrategy.
+
+        Returns a bare `Signal.hold()` when no manager is configured
+        (`_stop_loss_manager is None`, the default for every strategy) —
+        zero behavior change for any caller that doesn't opt in."""
+        manager = getattr(self, "_stop_loss_manager", None)
+        if manager is None:
+            return Signal.hold()
+        hit_reason = self._stop_loss_or_target_hit(position, snapshot.latest_candle)
+        if hit_reason:
+            return Signal(SignalAction.EXIT, reason=hit_reason)
+        new_stop = manager.compute(snapshot, position)
+        if new_stop is not None:
+            return Signal(SignalAction.HOLD, stop_loss=new_stop, reason=f"trailing stop ({manager.config.kind})")
+        return Signal.hold()

@@ -35,6 +35,13 @@ class ScoreCard:
     stdev_daily_pnl: float
     max_drawdown: float
     score: float
+    # Additive metrics (default 0.0 so every pre-existing positional/keyword
+    # construction of this dataclass keeps working unchanged).
+    profit_factor: float = 0.0  # gross wins / gross losses across trades; inf if there are wins and zero losses
+    expectancy: float = 0.0  # mean net P&L per trade
+    sortino_ratio: float = 0.0  # like `score`, but penalizes only downside daily deviation, not total volatility
+    largest_win: float = 0.0
+    largest_loss: float = 0.0  # negative, or 0.0 if there were no losing trades
 
 
 def _closed_trades(session: Session, strategy_name: str, window_start: date) -> list[tuple[date, float]]:
@@ -87,6 +94,22 @@ def score_card_from_trades(
 
     score = (mean_daily / (stdev_daily + 1.0)) - (max_drawdown / max_capital_per_trade)
 
+    trade_pnls = [pnl for _, pnl in trades]
+    gross_wins = sum(pnl for pnl in trade_pnls if pnl > 0)
+    gross_losses = sum(pnl for pnl in trade_pnls if pnl < 0)  # <= 0
+    profit_factor = (gross_wins / abs(gross_losses)) if gross_losses < 0 else (float("inf") if gross_wins > 0 else 0.0)
+    expectancy = mean(trade_pnls)
+    largest_win = max((pnl for pnl in trade_pnls if pnl > 0), default=0.0)
+    largest_loss = min((pnl for pnl in trade_pnls if pnl < 0), default=0.0)
+
+    # Same "+1.0" smoothing convention as `score` above (avoids a div-by-zero
+    # for a short/all-flat window) -- differs from `score` only in using
+    # downside deviation (below-zero days only) rather than total stdev, so
+    # a strategy isn't penalized for upside volatility.
+    downside_deviations = [min(0.0, d) ** 2 for d in daily_series]
+    downside_deviation = mean(downside_deviations) ** 0.5 if downside_deviations else 0.0
+    sortino_ratio = mean_daily / (downside_deviation + 1.0)
+
     return ScoreCard(
         strategy_name=strategy_name,
         trade_count=trade_count,
@@ -96,6 +119,11 @@ def score_card_from_trades(
         stdev_daily_pnl=stdev_daily,
         max_drawdown=max_drawdown,
         score=score,
+        profit_factor=profit_factor,
+        expectancy=expectancy,
+        sortino_ratio=sortino_ratio,
+        largest_win=largest_win,
+        largest_loss=largest_loss,
     )
 
 

@@ -182,6 +182,20 @@ def _periodic_reconciliation_poll() -> None:
 
 
 _selection_cycle_in_progress = False
+_force_selection_cycle = False
+
+
+def request_immediate_selection_cycle() -> None:
+    """Bypasses the normal screening_interval_seconds gate on the very next
+    _periodic_selection_poll() check (at most RECONCILIATION_POLL_SECONDS
+    away) — used after a manual 'close all positions' dashboard action so
+    freed-up concurrency slots get re-screened right away instead of
+    waiting out the rest of the interval. A plain module-level flag is
+    enough (no call_soon_threadsafe, unlike notify_auth_refreshed()) since
+    dashboard routes and the runner share one asyncio event loop, wired up
+    in app.main.lifespan()."""
+    global _force_selection_cycle
+    _force_selection_cycle = True
 
 
 async def _periodic_selection_poll(pool) -> None:
@@ -201,7 +215,7 @@ async def _periodic_selection_poll(pool) -> None:
     mid-backoff) when the next one would otherwise be due — two cycles must
     never run concurrently, since evaluate_watchlist mutates DB rows and
     the applied decision mutates the shared EnginePool."""
-    global _last_selection_run_monotonic, _selection_cycle_in_progress
+    global _last_selection_run_monotonic, _selection_cycle_in_progress, _force_selection_cycle
     from app.persistence.db import get_runtime_config, get_session
 
     if _selection_cycle_in_progress:
@@ -214,10 +228,12 @@ async def _periodic_selection_poll(pool) -> None:
 
         now = time.monotonic()
         if (
-            _last_selection_run_monotonic is not None
+            not _force_selection_cycle
+            and _last_selection_run_monotonic is not None
             and now - _last_selection_run_monotonic < config.screening_interval_seconds
         ):
             return
+        _force_selection_cycle = False
         _last_selection_run_monotonic = now
 
     active_tokens = set(pool.engines.keys())  # snapshot on the main thread before handing off
@@ -241,12 +257,14 @@ def _run_selection_cycle(active_tokens: set[int]):
     created them)."""
     from app.broker.kite_client import get_kite
     from app.persistence.db import get_runtime_config, get_session
+    from app.persistence.models import EventLog
     from app.selection.selector import evaluate_watchlist
 
     try:
         kite = get_kite()
-    except Exception:
+    except Exception as exc:
         logger.exception("Selection poll: could not get a Kite client")
+        _log_selection_cycle_failure(f"Could not get a Kite client: {exc}")
         return None
 
     with get_session() as session:
@@ -255,10 +273,31 @@ def _run_selection_cycle(active_tokens: set[int]):
             return None
         try:
             decision = evaluate_watchlist(session, kite, config, active_tokens)
-        except Exception:
+        except Exception as exc:
+            # Per-symbol failures are now isolated inside evaluate_watchlist
+            # itself (see app/selection/selector.py) -- reaching here means
+            # something failed before/outside any single symbol's own
+            # try/except (e.g. the initial watchlist query). Logging this to
+            # EventLog too, not just the Python logger, is what makes a
+            # repeat of this diagnosable from the dashboard/DB instead of
+            # requiring terminal log access.
             logger.exception("Selection poll failed")
+            session.add(EventLog(event_type="SELECTION_CYCLE_FAILED", message=str(exc)))
+            session.commit()
             return None
         return decision, config.lot_size, config.bar_timeframe_minutes
+
+
+def _log_selection_cycle_failure(message: str) -> None:
+    from app.persistence.db import get_session
+    from app.persistence.models import EventLog
+
+    try:
+        with get_session() as session:
+            session.add(EventLog(event_type="SELECTION_CYCLE_FAILED", message=message))
+            session.commit()
+    except Exception:
+        pass  # DB may not be reachable either -- the logger.exception above already recorded it
 
 
 def _apply_selection_decision(pool, decision, lot_size: int, bar_timeframe_minutes: int) -> None:
@@ -288,42 +327,312 @@ def _apply_selection_decision(pool, decision, lot_size: int, bar_timeframe_minut
         engine.on_bar_close()
 
 
+_futures_cycle_in_progress = False
+_last_futures_run_monotonic: Optional[float] = None
+_force_futures_cycle = False
+
+
+def request_immediate_futures_cycle() -> None:
+    """Same nudge as request_immediate_selection_cycle above, for the
+    Futures module's own independent poll — used after a manual 'close all
+    positions' dashboard action so Futures re-evaluates right away too,
+    instead of only equity."""
+    global _force_futures_cycle
+    _force_futures_cycle = True
+
+
+async def _periodic_futures_poll(pool) -> None:
+    """The Futures module's own poll, running independently of
+    _periodic_selection_poll (equity) — separate enable flag, separate
+    in-progress guard, same screening_interval_seconds cadence and
+    off-the-event-loop shape for the same reason (contract resolution
+    still makes Kite calls, even though far fewer of them than equity's
+    many-symbol screening)."""
+    global _last_futures_run_monotonic, _futures_cycle_in_progress, _force_futures_cycle
+    from app.persistence.db import get_runtime_config, get_session
+
+    if _futures_cycle_in_progress:
+        return
+
+    with get_session() as session:
+        config = get_runtime_config(session)
+        if not config.futures_enabled:
+            return
+
+        now = time.monotonic()
+        if (
+            not _force_futures_cycle
+            and _last_futures_run_monotonic is not None
+            and now - _last_futures_run_monotonic < config.screening_interval_seconds
+        ):
+            return
+        _force_futures_cycle = False
+        _last_futures_run_monotonic = now
+
+    active_tokens = set(pool.engines.keys())
+
+    _futures_cycle_in_progress = True
+    try:
+        result = await asyncio.to_thread(_run_futures_cycle, active_tokens)
+    finally:
+        _futures_cycle_in_progress = False
+
+    if result is None:
+        return
+    decision, lot_size, bar_timeframe_minutes = result
+    _apply_futures_decision(pool, decision, lot_size, bar_timeframe_minutes)
+
+
+def _run_futures_cycle(active_tokens: set[int]):
+    from app.broker.kite_client import get_kite
+    from app.persistence.db import get_runtime_config, get_session
+    from app.selection.futures_selector import evaluate_futures_watchlist
+
+    try:
+        kite = get_kite()
+    except Exception:
+        logger.exception("Futures poll: could not get a Kite client")
+        return None
+
+    with get_session() as session:
+        config = get_runtime_config(session)
+        if not config.futures_enabled:
+            return None
+        try:
+            decision = evaluate_futures_watchlist(session, kite, config, active_tokens)
+        except Exception:
+            logger.exception("Futures poll failed")
+            return None
+        return decision, config.lot_size, config.bar_timeframe_minutes
+
+
+def _apply_futures_decision(pool, decision, lot_size: int, bar_timeframe_minutes: int) -> None:
+    from app.engine import TradingEngine
+    from app.strategy.registry import build_default_futures_strategies
+
+    for token in decision.demote:
+        if token in pool.engines:
+            pool.remove_engine(token)
+            logger.info("Futures: demoted instrument_token %s", token)
+
+    for candidate in decision.promote:
+        engine = TradingEngine(
+            instrument_token=candidate.instrument_token,
+            tradingsymbol=candidate.tradingsymbol,
+            exchange=candidate.exchange,
+            timeframe=timedelta(minutes=bar_timeframe_minutes),
+            strategies=build_default_futures_strategies(),
+            lot_size=lot_size,
+            risk_gate=pool.risk_gate,
+            strategies_always_eligible=True,
+        )
+        engine.candle_store.seed_history(candidate.instrument_token, engine.timeframe, candidate.candles)
+        pool.add_engine(engine)
+        logger.info("Futures: promoted %s for %s", candidate.tradingsymbol, candidate.index_name)
+        engine.on_bar_close()
+
+
+_options_cycle_in_progress = False
+_last_options_run_monotonic: Optional[float] = None
+_force_options_cycle = False
+
+
+def request_immediate_options_cycle() -> None:
+    """Same nudge as request_immediate_selection_cycle/request_immediate_futures_cycle
+    above, for the Options module's own independent poll."""
+    global _force_options_cycle
+    _force_options_cycle = True
+
+
+async def _periodic_options_poll(pool) -> None:
+    """The Options module's own poll — same shape as _periodic_futures_poll,
+    independent enable flag and in-progress guard, same off-the-event-loop
+    reasoning (contract resolution + LTP calls)."""
+    global _last_options_run_monotonic, _options_cycle_in_progress, _force_options_cycle
+    from app.persistence.db import get_runtime_config, get_session
+
+    if _options_cycle_in_progress:
+        return
+
+    with get_session() as session:
+        config = get_runtime_config(session)
+        if not config.options_enabled:
+            return
+
+        now = time.monotonic()
+        if (
+            not _force_options_cycle
+            and _last_options_run_monotonic is not None
+            and now - _last_options_run_monotonic < config.screening_interval_seconds
+        ):
+            return
+        _force_options_cycle = False
+        _last_options_run_monotonic = now
+
+    active_tokens = set(pool.engines.keys())
+
+    _options_cycle_in_progress = True
+    try:
+        result = await asyncio.to_thread(_run_options_cycle, active_tokens)
+    finally:
+        _options_cycle_in_progress = False
+
+    if result is None:
+        return
+    decision, engine_kwargs = result
+    _apply_options_decision(pool, decision, engine_kwargs)
+
+
+def _run_options_cycle(active_tokens: set[int]):
+    from app.broker.kite_client import get_kite
+    from app.persistence.db import get_runtime_config, get_session
+    from app.selection.options_selector import evaluate_options_watchlist
+
+    try:
+        kite = get_kite()
+    except Exception:
+        logger.exception("Options poll: could not get a Kite client")
+        return None
+
+    with get_session() as session:
+        config = get_runtime_config(session)
+        if not config.options_enabled:
+            return None
+        try:
+            decision = evaluate_options_watchlist(session, kite, config, active_tokens)
+        except Exception:
+            logger.exception("Options poll failed")
+            return None
+        engine_kwargs = dict(
+            lot_size=config.lot_size,
+            bar_timeframe_minutes=config.bar_timeframe_minutes,
+            strike_selection=config.options_strike_selection,
+            strike_offset=config.options_strike_offset,
+            expiry_preference=config.options_expiry_preference,
+        )
+        return decision, engine_kwargs
+
+
+def _apply_options_decision(pool, decision, engine_kwargs: dict) -> None:
+    from app.options_engine import OptionsTradingEngine
+    from app.strategy.registry import build_default_options_strategies
+
+    for token in decision.demote:
+        if token in pool.engines:
+            pool.remove_engine(token)
+            logger.info("Options: demoted signal instrument_token %s", token)
+
+    for candidate in decision.promote:
+        engine = OptionsTradingEngine(
+            instrument_token=candidate.instrument_token,
+            tradingsymbol=candidate.tradingsymbol,
+            exchange=candidate.exchange,
+            timeframe=timedelta(minutes=engine_kwargs["bar_timeframe_minutes"]),
+            strategies=build_default_options_strategies(),
+            index_name=candidate.index_name,
+            strike_selection=engine_kwargs["strike_selection"],
+            strike_offset=engine_kwargs["strike_offset"],
+            expiry_preference=engine_kwargs["expiry_preference"],
+            lot_size=engine_kwargs["lot_size"],
+            risk_gate=pool.risk_gate,
+        )
+        engine.candle_store.seed_history(candidate.instrument_token, engine.timeframe, candidate.candles)
+        pool.add_engine(engine)
+        logger.info("Options: promoted signal source %s for %s", candidate.tradingsymbol, candidate.index_name)
+        engine.on_bar_close()
+
+
 async def _build_pipeline(ticker_cls=None) -> EnginePool:
     from sqlmodel import select
 
     from app.broker.auth import load_access_token
     from app.broker.kite_client import get_kite
-    from app.config import settings
+    from app.config import InstrumentMode, settings
     from app.engine import TradingEngine
     from app.execution.reconciliation import run_startup_reconciliation
     from app.execution.risk_manager import RiskGate
     from app.ingestion.ticker import MarketDataIngestor
+    from app.instruments.profile import INSTRUMENT_PROFILES
+    from app.options_engine import OptionsTradingEngine
     from app.persistence.db import get_runtime_config, get_session
-    from app.persistence.models import ActiveInstrument, Position
-    from app.strategy.registry import build_default_strategies
+    from app.persistence.models import ActiveInstrument, OptionsIndexWatchlist, Position
+    from app.selection.options_selector import PROMOTED_BY as OPTIONS_SIGNAL_MARKER
+    from app.strategy.registry import build_default_futures_strategies, build_default_options_strategies, build_default_strategies
 
     kite = get_kite()
     risk_gate = RiskGate()  # ONE shared instance across every engine in the pool — see EnginePool's docstring
+
+    def _make_engine(token: int, symbol: str, exchange: str, promoted_by: str, config, timeframe, index_name_by_signal_symbol: dict):
+        if promoted_by == OPTIONS_SIGNAL_MARKER:
+            return OptionsTradingEngine(
+                instrument_token=token,
+                tradingsymbol=symbol,
+                exchange=exchange,
+                timeframe=timeframe,
+                strategies=build_default_options_strategies(),
+                index_name=index_name_by_signal_symbol.get(symbol, symbol),
+                strike_selection=config.options_strike_selection,
+                strike_offset=config.options_strike_offset,
+                expiry_preference=config.options_expiry_preference,
+                target_delta=config.options_target_delta,
+                lot_size=config.lot_size,
+                risk_gate=risk_gate,
+            )
+        # NFO/BFO not marked as an options signal means the Futures module —
+        # the same exchange set app/instruments/profile.py's InstrumentProfile
+        # already uses to distinguish segments, disambiguated from Options
+        # via promoted_by above.
+        is_futures = exchange in INSTRUMENT_PROFILES[InstrumentMode.FUTURES].exchanges
+        return TradingEngine(
+            instrument_token=token,
+            tradingsymbol=symbol,
+            exchange=exchange,
+            timeframe=timeframe,
+            strategies=build_default_futures_strategies() if is_futures else build_default_strategies(),
+            lot_size=config.lot_size,
+            risk_gate=risk_gate,
+            strategies_always_eligible=is_futures,
+            instrument_mode=InstrumentMode.FUTURES if is_futures else InstrumentMode.EQUITY_INTRADAY,
+        )
 
     with get_session() as session:
         config = get_runtime_config(session)
         run_startup_reconciliation(session, config)
         timeframe = timedelta(minutes=config.bar_timeframe_minutes)
 
-        seed_specs: list[tuple[int, str, str]] = []
-        if config.auto_select_enabled:
+        seed_specs: list[tuple[int, str, str, str]] = []  # (token, symbol, exchange, promoted_by)
+        if config.auto_select_enabled or config.futures_enabled or config.options_enabled:
             # Restart recovery: never trust ActiveInstrument alone — union
             # with any token that has an OPEN Position, since Position
-            # (reconciled against the broker) is ground truth.
-            active_by_token: dict[int, tuple[str, str]] = {
-                row.instrument_token: (row.tradingsymbol, row.exchange)
+            # (reconciled against the broker) is ground truth. ActiveInstrument
+            # is shared by equity auto-selection, Futures, and Options' own
+            # signal-side alike (see app/selection/{selector,futures_selector,
+            # options_selector}.py), so this single union recovers all three
+            # regardless of which are enabled.
+            active_by_token: dict[int, tuple[str, str, str]] = {
+                row.instrument_token: (row.tradingsymbol, row.exchange, row.promoted_by_strategy)
                 for row in session.exec(select(ActiveInstrument)).all()
             }
             open_positions = session.exec(select(Position).where(Position.status == "OPEN")).all()
             for position in open_positions:
+                if position.underlying_tradingsymbol:
+                    # An options position's own tradingsymbol is the CE/PE
+                    # contract, not its signal source — recover the SIGNAL
+                    # instrument instead, so the engine that can generate
+                    # this position's eventual exit keeps running.
+                    signal_symbol = position.underlying_tradingsymbol
+                    token = resolve_instrument_token(kite, signal_symbol, "NFO")
+                    if token not in active_by_token:
+                        active_by_token[token] = (signal_symbol, "NFO", OPTIONS_SIGNAL_MARKER)
+                        session.add(
+                            ActiveInstrument(
+                                instrument_token=token, tradingsymbol=signal_symbol, exchange="NFO", promoted_by_strategy=OPTIONS_SIGNAL_MARKER
+                            )
+                        )
+                    continue
                 token = resolve_instrument_token(kite, position.tradingsymbol, position.exchange)
                 if token not in active_by_token:
-                    active_by_token[token] = (position.tradingsymbol, position.exchange)
+                    active_by_token[token] = (position.tradingsymbol, position.exchange, position.strategy_name)
                     session.add(
                         ActiveInstrument(
                             instrument_token=token,
@@ -333,22 +642,20 @@ async def _build_pipeline(ticker_cls=None) -> EnginePool:
                         )
                     )
             session.commit()
-            seed_specs = [(token, symbol, exchange) for token, (symbol, exchange) in active_by_token.items()]
+            seed_specs = [(token, symbol, exchange, promoted_by) for token, (symbol, exchange, promoted_by) in active_by_token.items()]
         else:
             token = resolve_instrument_token(kite, config.tradingsymbol, config.exchange)
-            seed_specs.append((token, config.tradingsymbol, config.exchange))
+            seed_specs.append((token, config.tradingsymbol, config.exchange, config.active_strategy))
+
+        index_name_by_signal_symbol = {
+            row.signal_tradingsymbol: row.index_name
+            for row in session.exec(select(OptionsIndexWatchlist)).all()
+            if row.signal_tradingsymbol
+        }
 
         engines = {}
-        for token, symbol, exchange in seed_specs:
-            engines[token] = TradingEngine(
-                instrument_token=token,
-                tradingsymbol=symbol,
-                exchange=exchange,
-                timeframe=timeframe,
-                strategies=build_default_strategies(),
-                lot_size=config.lot_size,
-                risk_gate=risk_gate,
-            )
+        for token, symbol, exchange, promoted_by in seed_specs:
+            engines[token] = _make_engine(token, symbol, exchange, promoted_by, config, timeframe, index_name_by_signal_symbol)
 
     pool = None  # closed over by the lambda below; assigned before it can ever actually be invoked
 
@@ -412,6 +719,14 @@ async def _run_pipeline(pool: EnginePool) -> None:
             task = asyncio.create_task(_periodic_selection_poll(pool))
             _background_tasks.add(task)
             task.add_done_callback(_background_tasks.discard)
+
+            futures_task = asyncio.create_task(_periodic_futures_poll(pool))
+            _background_tasks.add(futures_task)
+            futures_task.add_done_callback(_background_tasks.discard)
+
+            options_task = asyncio.create_task(_periodic_options_poll(pool))
+            _background_tasks.add(options_task)
+            options_task.add_done_callback(_background_tasks.discard)
 
 
 async def _pipeline_cycle(build_pipeline=_build_pipeline, run_pipeline=_run_pipeline) -> None:
